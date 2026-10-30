@@ -441,17 +441,12 @@ select.razon.empty{border-color:var(--warn); background:#fbf0dd;}
           <button class="btn primary" id="btnDescargarResumenAlternoPDF" style="font-size:12px; padding:6px 14px; background:var(--bad); border-color:var(--bad);">📄 Descargar Reporte PDF</button>
         </div>
 
-        <div class="alertrow" style="margin-bottom:16px; grid-template-columns:1fr 1fr;">
-          <div class="alertcard">
-            <div class="label">✅ % de OPs Consumidas <span class="help-icon">?<span class="help-tooltip">De las OPs que ya terminaron de producir (100% en el Avance), qué % ya tiene TODOS sus materiales con Consumo Real mayor a 0 — salvo que la OP ya tenga Estado "Terminada", en cuyo caso cuenta como consumida aunque le falte algún material en 0.</span></span></div>
-            <div class="headline" id="altPctOPsConsumidas">—</div>
-            <div class="detail" id="altPctOPsConsumidasDetail">&nbsp;</div>
-          </div>
-          <div class="alertcard">
-            <div class="label">🔒 % de OPs Cerradas <span class="help-icon">?<span class="help-tooltip">De TODAS las OPs de este periodo (sin importar su Avance), qué % ya tiene Estado = "Terminada" en el sistema. Te dice cuántas OPs siguen abiertas (Lanzada) pendientes de cerrar administrativamente.</span></span></div>
-            <div class="headline" id="altPctOPsCerradas">—</div>
-            <div class="detail" id="altPctOPsCerradasDetail">&nbsp;</div>
-          </div>
+        <div class="section-title" style="margin-top:4px;">Resumen de OPs del periodo</div>
+        <div class="table-scroll" style="height:auto; max-height:none; margin-bottom:16px;">
+          <table>
+            <thead><tr><th>Concepto</th><th style="text-align:right;">Cantidad</th><th style="text-align:right;">%</th><th>Detalle</th><th style="min-width:260px;">Comentarios</th></tr></thead>
+            <tbody id="tablaResumenOPsAlterno"><tr><td colspan="5" style="text-align:center; color:var(--muted); padding:16px;">Calculando...</td></tr></tbody>
+          </table>
         </div>
 
         <div class="bigrow">
@@ -549,6 +544,19 @@ select.razon.empty{border-color:var(--warn); background:#fbf0dd;}
         <table style="background:#eef0f3;">
           <thead><tr style="background:#dde1e7;"><th style="background:#dde1e7;">Grupo</th><th style="background:#dde1e7;"># Líneas</th><th style="background:#dde1e7;">$ Desviación Total</th><th style="background:#dde1e7;">$ Promedio por Línea</th><th style="background:#dde1e7;">% vs Estándar</th><th style="background:#dde1e7;">Tipo</th></tr></thead>
           <tbody id="tablaGrupoMaterialAlterno"></tbody>
+        </table>
+
+        <div class="section-title" style="margin-top:28px;" id="tituloAcumuladoAlterno">Acumulado desde el 15 Jul</div>
+        <div class="field-hint" id="hintAcumuladoAlterno" style="margin-bottom:10px;">Calculando...</div>
+        <div class="section-title" style="margin-top:10px; color:var(--bad);">💸 Acumulado de GASTO por grupo de material</div>
+        <table>
+          <thead><tr><th>Grupo de material</th><th style="text-align:right;"># Líneas</th><th style="text-align:right;">$ Gasto acumulado</th><th style="text-align:right;">% del gasto total</th></tr></thead>
+          <tbody id="tablaAcumGastoAlterno"></tbody>
+        </table>
+        <div class="section-title" style="margin-top:20px; color:var(--good);">💰 Acumulado de AHORRO por grupo de material</div>
+        <table>
+          <thead><tr><th>Grupo de material</th><th style="text-align:right;"># Líneas</th><th style="text-align:right;">$ Ahorro acumulado</th><th style="text-align:right;">% del ahorro total</th></tr></thead>
+          <tbody id="tablaAcumAhorroAlterno"></tbody>
         </table>
 
       </main>
@@ -4871,7 +4879,7 @@ document.getElementById('btnDescargarResumenMensual').addEventListener('click', 
   XLSX.writeFile(wb, `Resumen_Mensual_${r.rangoTexto.replace(/ /g,'_')}.xlsx`);
 });
 
-document.getElementById('btnDescargarResumenSemanalPDF').addEventListener('click', ()=>{
+document.getElementById('btnDescargarResumenSemanalPDF').addEventListener('click', async ()=>{
   if(!resumenSemanalCache){
     alert('Espera a que termine de cargar la semana antes de descargar.');
     return;
@@ -4921,23 +4929,7 @@ document.getElementById('btnDescargarResumenSemanalPDF').addEventListener('click
     y += alto + 6;
   }
 
-  // 3 recuadros: % OPs Consumidas / % OPs Cerradas / Balance Real
-  const anchoInfo = (W - PAD*2 - 4)/2;
-  const cajasInfo = [
-    {titulo:`% OPs Consumidas: ${r.opsConsumidasInfo.pct.toFixed(0)}%`, detalle:`${r.opsConsumidasInfo.opsConsumidas} de ${r.opsConsumidasInfo.opsAl100} OPs terminadas con todo consumido`, color:COLOR_ACCENT2},
-    {titulo:`% OPs Cerradas: ${r.opsCerradas.pct.toFixed(0)}%`, detalle:`${r.opsCerradas.opsCerradas} de ${r.opsCerradas.opsTotal} OPs con Estado Terminada`, color:COLOR_ACCENT2}
-  ];
-  cajasInfo.forEach((info,i)=>{
-    const x = PAD + i*(anchoInfo+4);
-    doc.setFillColor(240,248,255);
-    doc.setDrawColor(...info.color);
-    doc.roundedRect(x, y, anchoInfo, 18, 1.5, 1.5, 'FD');
-    doc.setFontSize(8); doc.setTextColor(...info.color); doc.setFont(undefined,'bold');
-    doc.text(doc.splitTextToSize(info.titulo, anchoInfo-6), x+3, y+6);
-    doc.setFontSize(6.3); doc.setTextColor(...COLOR_MUTED); doc.setFont(undefined,'normal');
-    doc.text(doc.splitTextToSize(info.detalle, anchoInfo-6), x+3, y+12);
-  });
-  y += 22;
+  y = tablaResumenOPsEnPDF(doc, y, PAD, COLOR_ACCENT, COLOR_TEXT, r.opsCerradas, r.opsConsumidasInfo, 'semana:' + r.rangoTexto);
 
   // Fila 1: Estandar / Real / Balance
   filaTarjetas([
@@ -5038,6 +5030,8 @@ document.getElementById('btnDescargarResumenSemanalPDF').addEventListener('click
     }
   });
 
+  try{ const acumPDF = await acumuladoPorFamilia(sumarDiasISO(lunesDeSemana(currentSemanaProgramaFecha), 4)); y = tablasAcumuladoEnPDF(doc, (doc.lastAutoTable ? doc.lastAutoTable.finalY + 10 : y), PAD, W, acumPDF); } catch(e){ console.error('Acumulado PDF', e); }
+
   // Pie de pagina en todas las paginas
   const totalPaginas = doc.internal.getNumberOfPages();
   for(let p=1; p<=totalPaginas; p++){
@@ -5049,7 +5043,7 @@ document.getElementById('btnDescargarResumenSemanalPDF').addEventListener('click
   doc.save(`Reporte_Semanal_${r.rangoTexto.replace(/ /g,'_')}.pdf`);
 });
 
-document.getElementById('btnDescargarResumenAlternoPDF').addEventListener('click', ()=>{
+document.getElementById('btnDescargarResumenAlternoPDF').addEventListener('click', async ()=>{
   if(!reporteAlternoCache){
     alert('Espera a que termine de cargar el reporte alterno antes de descargar.');
     return;
@@ -5099,23 +5093,7 @@ document.getElementById('btnDescargarResumenAlternoPDF').addEventListener('click
     y += alto + 6;
   }
 
-  // 3 recuadros: % OPs Consumidas / % OPs Cerradas / Balance Real
-  const anchoInfo = (W - PAD*2 - 4)/2;
-  const cajasInfo = [
-    {titulo:`% OPs Consumidas: ${r.opsConsumidasInfo.pct.toFixed(0)}%`, detalle:`${r.opsConsumidasInfo.opsConsumidas} de ${r.opsConsumidasInfo.opsAl100} OPs terminadas con todo consumido`, color:COLOR_ACCENT2},
-    {titulo:`% OPs Cerradas: ${r.opsCerradas.pct.toFixed(0)}%`, detalle:`${r.opsCerradas.opsCerradas} de ${r.opsCerradas.opsTotal} OPs con Estado Terminada`, color:COLOR_ACCENT2}
-  ];
-  cajasInfo.forEach((info,i)=>{
-    const x = PAD + i*(anchoInfo+4);
-    doc.setFillColor(240,248,255);
-    doc.setDrawColor(...info.color);
-    doc.roundedRect(x, y, anchoInfo, 18, 1.5, 1.5, 'FD');
-    doc.setFontSize(8); doc.setTextColor(...info.color); doc.setFont(undefined,'bold');
-    doc.text(doc.splitTextToSize(info.titulo, anchoInfo-6), x+3, y+6);
-    doc.setFontSize(6.3); doc.setTextColor(...COLOR_MUTED); doc.setFont(undefined,'normal');
-    doc.text(doc.splitTextToSize(info.detalle, anchoInfo-6), x+3, y+12);
-  });
-  y += 22;
+  y = tablaResumenOPsEnPDF(doc, y, PAD, COLOR_ACCENT, COLOR_TEXT, r.opsCerradas, r.opsConsumidasInfo, (altModo === 'mes' ? 'mes:' + altMesYM : 'semana:' + r.rangoTexto));
 
   // Fila 1: Estandar / Real / Balance
   filaTarjetas([
@@ -5215,6 +5193,8 @@ document.getElementById('btnDescargarResumenAlternoPDF').addEventListener('click
     }
   });
 
+  try{ const acumPDF = await acumuladoPorFamilia(fechaCorteAcumuladoAlterno()); y = tablasAcumuladoEnPDF(doc, (doc.lastAutoTable ? doc.lastAutoTable.finalY + 10 : y), PAD, W, acumPDF); } catch(e){ console.error('Acumulado PDF', e); }
+
   // Pie de pagina en todas las paginas
   const totalPaginas = doc.internal.getNumberOfPages();
   for(let p=1; p<=totalPaginas; p++){
@@ -5226,7 +5206,7 @@ document.getElementById('btnDescargarResumenAlternoPDF').addEventListener('click
   doc.save(`Reporte_${r.esMes ? 'Mensual' : 'Semanal'}_${r.rangoTexto.replace(/ /g,'_')}.pdf`);
 });
 
-document.getElementById('btnDescargarResumenMensualPDF').addEventListener('click', ()=>{
+document.getElementById('btnDescargarResumenMensualPDF').addEventListener('click', async ()=>{
   if(!resumenMensualCache){
     alert('Espera a que termine de cargar el mes antes de descargar (o no hay datos para este mes).');
     return;
@@ -5276,23 +5256,7 @@ document.getElementById('btnDescargarResumenMensualPDF').addEventListener('click
     y += alto + 6;
   }
 
-  // 3 recuadros: % OPs Consumidas / % OPs Cerradas / Balance Real
-  const anchoInfo = (W - PAD*2 - 4)/2;
-  const cajasInfo = [
-    {titulo:`% OPs Consumidas: ${r.opsConsumidasInfo.pct.toFixed(0)}%`, detalle:`${r.opsConsumidasInfo.opsConsumidas} de ${r.opsConsumidasInfo.opsAl100} OPs terminadas con todo consumido`, color:COLOR_ACCENT2},
-    {titulo:`% OPs Cerradas: ${r.opsCerradas.pct.toFixed(0)}%`, detalle:`${r.opsCerradas.opsCerradas} de ${r.opsCerradas.opsTotal} OPs con Estado Terminada`, color:COLOR_ACCENT2}
-  ];
-  cajasInfo.forEach((info,i)=>{
-    const x = PAD + i*(anchoInfo+4);
-    doc.setFillColor(240,248,255);
-    doc.setDrawColor(...info.color);
-    doc.roundedRect(x, y, anchoInfo, 18, 1.5, 1.5, 'FD');
-    doc.setFontSize(8); doc.setTextColor(...info.color); doc.setFont(undefined,'bold');
-    doc.text(doc.splitTextToSize(info.titulo, anchoInfo-6), x+3, y+6);
-    doc.setFontSize(6.3); doc.setTextColor(...COLOR_MUTED); doc.setFont(undefined,'normal');
-    doc.text(doc.splitTextToSize(info.detalle, anchoInfo-6), x+3, y+12);
-  });
-  y += 22;
+  y = tablaResumenOPsEnPDF(doc, y, PAD, COLOR_ACCENT, COLOR_TEXT, r.opsCerradas, r.opsConsumidasInfo, 'mes:' + currentMesProgramaFecha.slice(0,7));
 
   // Fila 1: Estandar / Real / Balance
   filaTarjetas([
@@ -5392,6 +5356,8 @@ document.getElementById('btnDescargarResumenMensualPDF').addEventListener('click
       }
     }
   });
+
+  try{ const acumPDF = await acumuladoPorFamilia(ultimoDiaDeMesISO(currentMesProgramaFecha.slice(0,7))); y = tablasAcumuladoEnPDF(doc, (doc.lastAutoTable ? doc.lastAutoTable.finalY + 10 : y), PAD, W, acumPDF); } catch(e){ console.error('Acumulado PDF', e); }
 
   // Pie de pagina en todas las paginas
   const totalPaginas = doc.internal.getNumberOfPages();
@@ -5744,12 +5710,14 @@ async function actualizarVistaAvance(){
     if(token !== altCargaToken) return;
   }
   document.getElementById('altProgramaDisplay').textContent = titulo + rangoTextoAvance();
+  await cargarComentariosResumenOPs();
   document.getElementById('altLabelEstandar').textContent = esMes ? '$ Estándar MP (Mes)' : '$ Estándar MP (Semana)';
   document.getElementById('altLabelReal').textContent = esMes ? '$ Real MP Consumido (Mes)' : '$ Real MP Consumido (Semana)';
   renderReporteAlterno();
 }
 
 function verReporteAlterno(){
+  ACUM_DIA_CACHE = {};
   if(altModo !== 'mes' && (!resumenSemanalCache || !resumenSemanalCache.todasLasLineasSemana)){
     alert('Espera a que termine de cargar la semana antes de ver el reporte alterno.');
     return;
@@ -5763,6 +5731,182 @@ function verReporteAlterno(){
   actualizarVistaAvance();
 }
 
+
+
+function tablaResumenOPsEnPDF(doc, y, PAD, colAccent, colText, cer, con, periodo){
+  const total = cer.opsTotal, al100 = con.opsAl100, noCons = con.opsPendientes.length;
+  const pct = (n, base)=> base > 0 ? ((n/base)*100).toFixed(1) + '%' : '-';
+  const bt = '% del total', ba = `% de las ${al100} OPs al 100% de Avance`;
+  const filas = [
+    ['total','Total de OPs del periodo', total, '100%', 'Base 100%'],
+    ['cerradas','Cerradas (Estado = Terminada)', cer.opsCerradas, pct(cer.opsCerradas,total), bt],
+    ['abiertas','Abiertas (Lanzada)', cer.opsAbiertas, pct(cer.opsAbiertas,total), bt],
+    ['al100','OPs terminadas de producir (100% en Avance)', al100, pct(al100,total), bt],
+    ['consumidas','Consumidas (todo su material consumido)', con.opsConsumidas, pct(con.opsConsumidas,al100), ba],
+    ['noconsumidas','No consumidas', noCons, pct(noCons,al100), ba]
+  ];
+  doc.setFontSize(10); doc.setTextColor(...colText); doc.setFont(undefined,'bold');
+  doc.text('Resumen de OPs del periodo', PAD, y);
+  doc.autoTable({
+    startY: y + 2, margin:{left:PAD, right:PAD}, theme:'grid',
+    head:[['Concepto','Cantidad','%','Base del %','Comentarios']],
+    body: filas.map(f=>[f[1], String(f[2]), f[3], f[4], COMENTARIOS_RESUMEN_OPS[periodo + '||' + f[0]] || '']),
+    headStyles:{fillColor:colAccent, textColor:255, fontSize:8},
+    styles:{fontSize:8, cellPadding:2, textColor:colText},
+    columnStyles:{0:{cellWidth:56}, 1:{halign:'right', cellWidth:17}, 2:{halign:'right', cellWidth:15}, 3:{cellWidth:38}}
+  });
+  return doc.lastAutoTable.finalY + 6;
+}
+
+let filasResumenOPsAlternoPDF = [];
+let COMENTARIOS_RESUMEN_OPS = {};   // "semana:<rango>||fila" | "mes:<YYYY-MM>||fila" -> comentario
+async function cargarComentariosResumenOPs(){
+  try{ const d = await db.collection('config').doc('comentariosResumenOPs').get(); COMENTARIOS_RESUMEN_OPS = d.exists ? (d.data().mapa || {}) : {}; }
+  catch(e){ console.error('No se pudieron cargar los comentarios del resumen de OPs', e); }
+}
+function renderTablaResumenOPsAlterno(cer, con){
+  const total = cer.opsTotal, al100 = con.opsAl100, noCons = con.opsPendientes.length;
+  const pct = (n, base)=> base > 0 ? ((n/base)*100).toFixed(1) + '%' : '—';
+  const a = (txt, js)=> `<a href="#" onclick="${js}; return false;" style="color:var(--accent-2); font-weight:600;">🔍 ${txt}</a>`;
+  const periodo = altModo === 'mes' ? 'mes:' + altMesYM : 'semana:' + rangoTextoAvance();
+  const filas = [
+    {k:'total', nom:'Total de OPs del periodo', n:total, p:'100%', det:'Base del 100% para las filas de cerradas y abiertas', base:'Base 100%', bold:true},
+    {k:'cerradas', nom:'🔒 Cerradas (Estado = Terminada)', n:cer.opsCerradas, p:pct(cer.opsCerradas, total), base:'% del total', det:'% del total de OPs' +
+      (cer.opsAl100PeroLanzada.length>0 ? ' · ' + a(`${cer.opsAl100PeroLanzada.length} al 100% pero aún Lanzada`, "verOPsInconsistenciaEstado('semana','al100PeroLanzada')") : '') +
+      (cer.opsTerminadaPeroNoAl100.length>0 ? ' · ' + a(`${cer.opsTerminadaPeroNoAl100.length} Terminada sin 100% de Avance`, "verOPsInconsistenciaEstado('semana','terminadaPeroNoAl100')") : '')},
+    {k:'abiertas', nom:'Abiertas (Lanzada)', n:cer.opsAbiertas, p:pct(cer.opsAbiertas, total), base:'% del total', det:'% del total de OPs'},
+    {k:'al100', nom:'OPs terminadas de producir (100% en Avance)', n:al100, p:pct(al100, total), base:'% del total', det:'% del total de OPs · Base para consumidas'},
+    {k:'consumidas', nom:'✅ Consumidas (todo su material consumido)', n:con.opsConsumidas, p:pct(con.opsConsumidas, al100), base:`% de las ${al100} OPs al 100% de Avance`, det:`% de las ${al100} OPs al 100% de Avance`},
+    {k:'noconsumidas', nom:'⏳ No consumidas', n:noCons, p:pct(noCons, al100), base:`% de las ${al100} OPs al 100% de Avance`, det:`% de las ${al100} OPs al 100% de Avance` + (noCons>0 ? ' · ' + a(`Ver esas ${noCons} OP(s)`, "verOPsPendientesDeConsumir('semana')") : ''), color: noCons>0 ? 'var(--bad)' : 'var(--good)'}
+  ];
+  const sinEmoji = (t)=> String(t).replace(/<[^>]*>/g,'').replace(/[^\x20-\x7EÁÉÍÓÚÑáéíóúñÜü¿¡·%()\-:,.\/]/g,'').replace(/\s+/g,' ').trim();
+  filasResumenOPsAlternoPDF = filas.map(f=>({nom: sinEmoji(f.nom), n: f.n, p: f.p, base: f.base || '', key: periodo + '||' + f.k}));
+  const tb = document.getElementById('tablaResumenOPsAlterno');
+  tb.innerHTML = filas.map(f=>{
+    const key = periodo + '||' + f.k;
+    const val = (COMENTARIOS_RESUMEN_OPS[key] || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+    return `<tr>
+      <td style="${f.bold?'font-weight:700;':''}">${f.nom}</td>
+      <td class="money" style="text-align:right; font-weight:700; ${f.color?'color:'+f.color+';':''}">${f.n}</td>
+      <td class="money" style="text-align:right; font-weight:700; ${f.color?'color:'+f.color+';':''}">${f.p}</td>
+      <td style="font-size:12px; color:var(--muted);">${f.det}</td>
+      <td><input type="text" class="input-comentario-resumen-ops" data-key="${key}" value="${val}" placeholder="Escribe un comentario..." style="width:100%; min-width:240px; font-size:12px; padding:5px 8px;"></td>
+    </tr>`;
+  }).join('');
+  tb.querySelectorAll('.input-comentario-resumen-ops').forEach(inp=>{
+    inp.addEventListener('change', async ()=>{
+      const key = inp.dataset.key;
+      if(inp.value.trim()) COMENTARIOS_RESUMEN_OPS[key] = inp.value.trim(); else delete COMENTARIOS_RESUMEN_OPS[key];
+      try{ await db.collection('config').doc('comentariosResumenOPs').set({mapa: COMENTARIOS_RESUMEN_OPS}); }
+      catch(e){ alert('No se pudo guardar el comentario: ' + (e.message || e)); }
+    });
+  });
+}
+
+
+/* ---------- Acumulado de Gasto y Ahorro por grupo de material (desde el 15 de julio) ---------- */
+const FECHA_INICIO_ACUMULADO = '2026-07-15';
+const FAMILIAS_ACUMULADO = ['Melamina','Chapacinta','Acero','Telas','Empaque','Otros materiales'];
+let ACUM_DIA_CACHE = {};   // fecha -> {familia: {gasto, ahorro, nG, nA}}
+let acumTokenAlterno = 0;
+let acumuladoAlternoCache = null;
+function familiaMaterialAcum(desc){
+  const d = quitarAcentos(String(desc ?? '').toUpperCase());
+  if(d.includes('MELAMINA')) return 'Melamina';
+  if(d.includes('CHAPACINTA')) return 'Chapacinta';
+  if(/\b(TELA|TELAS|TAPIZ|VINIL|VINIPIEL)\b/.test(d)) return 'Telas';
+  if(/\b(LAMINA|TUBULAR|TUBO|PTR|ACERO|SOLERA|ANGULO|VARILLA|ALAMBRON)\b/.test(d)) return 'Acero';
+  if(/\b(CARTON|CAJA|ESQUINERO|UNICEL|EMPAQUE|POLIETILENO|BURBUJA)\b/.test(d)) return 'Empaque';
+  return 'Otros materiales';
+}
+async function acumuladoPorFamilia(hastaISO, onProgreso){
+  const dias = [];
+  for(let d = FECHA_INICIO_ACUMULADO; d <= hastaISO; d = sumarDiasISO(d, 1)){ if(!esFinDeSemana(d)) dias.push(d); }
+  const tot = {};
+  FAMILIAS_ACUMULADO.forEach(f=> tot[f] = {fam:f, gasto:0, ahorro:0, nG:0, nA:0});
+  let i = 0;
+  for(const d of dias){
+    if(!ACUM_DIA_CACHE[d]){
+      const por = {};
+      const ls = await construirProgramaDia(d);
+      ls.forEach(l=>{
+        if(l.cantidadReal === 0 || esOPExcluidaDelFiltroAvance(l.noOP)) return;
+        const dif = l.realUSD - l.estandarUSD;
+        if(Math.abs(dif) <= 0.5) return;
+        const f = familiaMaterialAcum(l.descripcion);
+        if(!por[f]) por[f] = {gasto:0, ahorro:0, nG:0, nA:0};
+        if(dif > 0){ por[f].gasto += dif; por[f].nG++; } else { por[f].ahorro += -dif; por[f].nA++; }
+      });
+      ACUM_DIA_CACHE[d] = por;
+    }
+    Object.entries(ACUM_DIA_CACHE[d]).forEach(([f, v])=>{
+      if(!tot[f]) tot[f] = {fam:f, gasto:0, ahorro:0, nG:0, nA:0};
+      tot[f].gasto += v.gasto; tot[f].ahorro += v.ahorro; tot[f].nG += v.nG; tot[f].nA += v.nA;
+    });
+    i++;
+    if(onProgreso && i % 5 === 0) onProgreso(i, dias.length);
+  }
+  const filas = Object.values(tot);
+  const totGasto = filas.reduce((a,f)=>a+f.gasto,0), totAhorro = filas.reduce((a,f)=>a+f.ahorro,0);
+  return {
+    desde: FECHA_INICIO_ACUMULADO, hasta: hastaISO, totGasto, totAhorro,
+    totNG: filas.reduce((a,f)=>a+f.nG,0), totNA: filas.reduce((a,f)=>a+f.nA,0),
+    gasto: filas.filter(f=>f.gasto >= 2000).sort((a,b)=>b.gasto-a.gasto),
+    ahorro: filas.filter(f=>f.ahorro >= 2000).sort((a,b)=>b.ahorro-a.ahorro)
+  };
+}
+function fechaCorteAcumuladoAlterno(){
+  return altModo === 'mes' ? ultimoDiaDeMesISO(altMesYM) : sumarDiasISO(lunesDeSemana(currentSemanaProgramaFecha), 4);
+}
+function etiquetaFechaAcum(iso){ const p = iso.split('-'); return `${p[2]} ${MESES_TRANSF[parseInt(p[1])-1].slice(0,3)} ${p[0]}`; }
+async function renderAcumuladoAlterno(){
+  const token = ++acumTokenAlterno;
+  const hasta = fechaCorteAcumuladoAlterno();
+  const hint = document.getElementById('hintAcumuladoAlterno');
+  document.getElementById('tituloAcumuladoAlterno').textContent = `Acumulado de Gasto y Ahorro — del ${etiquetaFechaAcum(FECHA_INICIO_ACUMULADO)} al ${etiquetaFechaAcum(hasta)}`;
+  hint.textContent = 'Calculando acumulado...';
+  document.getElementById('tablaAcumGastoAlterno').innerHTML = '';
+  document.getElementById('tablaAcumAhorroAlterno').innerHTML = '';
+  const acum = await acumuladoPorFamilia(hasta, (i, n)=>{ if(token === acumTokenAlterno) hint.textContent = `Calculando acumulado... (${i}/${n} días)`; });
+  if(token !== acumTokenAlterno) return;
+  acumuladoAlternoCache = acum;
+  hint.textContent = 'Suma línea por línea (no neteada) de todos los programas desde el 15 de julio hasta el cierre del periodo que estás viendo, con las mismas reglas de este reporte (sin líneas en 0, sin OPM/OPP). Cambia al moverte de semana o mes.';
+  const pintar = (arr, campo, nCampo, total, color, vacio, totN)=> arr.length === 0
+    ? `<tr><td colspan="4" style="text-align:center; color:var(--muted); padding:14px;">${vacio}</td></tr>`
+    : arr.map(f=>`<tr><td>${f.fam}</td><td style="text-align:right;">${f[nCampo]}</td><td class="money" style="text-align:right; color:${color}; font-weight:700;">${fmtMoney(f[campo])}</td><td style="text-align:right;">${total>0 ? ((f[campo]/total)*100).toFixed(1) : '0.0'}%</td></tr>`).join('')
+      + `<tr style="font-weight:700;"><td>TOTAL</td><td style="text-align:right;">${totN}</td><td class="money" style="text-align:right; color:${color};">${fmtMoney(total)}</td><td style="text-align:right;">100%</td></tr>`;
+  document.getElementById('tablaAcumGastoAlterno').innerHTML = pintar(acum.gasto, 'gasto', 'nG', acum.totGasto, 'var(--bad)', 'Sin gasto en el periodo.', acum.totNG);
+  document.getElementById('tablaAcumAhorroAlterno').innerHTML = pintar(acum.ahorro, 'ahorro', 'nA', acum.totAhorro, 'var(--good)', 'Sin ahorro en el periodo.', acum.totNA);
+}
+function tablasAcumuladoEnPDF(doc, y, PAD, W, acum){
+  const COL_BAD = [209,69,59], COL_GOOD = [30,158,106], COL_TEXT = [28,39,51], COL_MUTED = [107,122,137];
+  const sn = (t)=> quitarAcentos(String(t));
+  const money = (n)=> '$' + Math.round(n).toLocaleString('en-US');
+  if(y > 225){ doc.addPage(); y = 20; }
+  doc.setFontSize(11); doc.setTextColor(...COL_TEXT); doc.setFont(undefined,'bold');
+  doc.text(sn(`Acumulado de Gasto y Ahorro por grupo de material`), PAD, y); y += 5;
+  doc.setFontSize(8); doc.setTextColor(...COL_MUTED); doc.setFont(undefined,'normal');
+  doc.text(sn(`Del ${etiquetaFechaAcum(acum.desde)} al ${etiquetaFechaAcum(acum.hasta)} · suma linea por linea, sin lineas en 0 ni OPM/OPP`), PAD, y); y += 4;
+  const tabla = (titulo, arr, campo, nCampo, total, color, totN)=>{
+    if(y > 240){ doc.addPage(); y = 20; }
+    doc.setFontSize(10); doc.setTextColor(...color); doc.setFont(undefined,'bold');
+    doc.text(titulo, PAD, y);
+    const body = arr.map(f=>[f.fam, String(f[nCampo]), money(f[campo]), (total>0 ? ((f[campo]/total)*100).toFixed(1) : '0.0') + '%']);
+    body.push(['TOTAL', String(totN), money(total), '100%']);
+    doc.autoTable({
+      startY: y + 2, margin:{left:PAD, right:PAD}, theme:'grid',
+      head:[['Grupo de material','# Lineas', campo === 'gasto' ? '$ Gasto acumulado' : '$ Ahorro acumulado', '% del total']],
+      body, headStyles:{fillColor:color, textColor:255, fontSize:8}, styles:{fontSize:8.5, cellPadding:2, textColor:COL_TEXT},
+      columnStyles:{1:{halign:'right'}, 2:{halign:'right', fontStyle:'bold'}, 3:{halign:'right'}},
+      didParseCell:(d)=>{ if(d.section==='body' && d.row.index === body.length-1) d.cell.styles.fontStyle = 'bold'; }
+    });
+    y = doc.lastAutoTable.finalY + 8;
+  };
+  tabla('GASTO acumulado', acum.gasto, 'gasto', 'nG', acum.totGasto, COL_BAD, acum.totNG);
+  tabla('AHORRO acumulado', acum.ahorro, 'ahorro', 'nA', acum.totAhorro, COL_GOOD, acum.totNA);
+  return y;
+}
+
 function renderReporteAlterno(){
   const lineasFiltradas = lineasAvanceActuales().filter(l=>
     l.cantidadReal !== 0 && !esOPExcluidaDelFiltroAvance(l.noOP)
@@ -5771,14 +5915,11 @@ function renderReporteAlterno(){
   const md = calcularMetricasDetalladas(lineasFiltradas);
 
   const opsConsumidasInfo = calcularPctOPsConsumidas(lineasFiltradas);
-  document.getElementById('altPctOPsConsumidas').textContent = `${opsConsumidasInfo.pct.toFixed(0)}%`;
-  document.getElementById('altPctOPsConsumidasDetail').innerHTML = `${opsConsumidasInfo.opsConsumidas} de ${opsConsumidasInfo.opsAl100} OPs terminadas ya tienen todo su material consumido (ninguna línea en 0)${opsConsumidasInfo.opsPendientes.length>0 ? ` · <a href="#" onclick="verOPsPendientesDeConsumir('semana'); return false;" style="color:var(--accent-2); font-weight:600;">🔍 Ver esas ${opsConsumidasInfo.opsPendientes.length} OP(s)</a>` : ''}`;
 
   const balanceRealSemana = calcularBalanceOPsTerminadas(lineasFiltradas);
 
   const opsCerradasSemana = calcularPctOPsCerradas(lineasFiltradas);
-  document.getElementById('altPctOPsCerradas').textContent = `${opsCerradasSemana.pct.toFixed(0)}%`;
-  document.getElementById('altPctOPsCerradasDetail').textContent = `${opsCerradasSemana.opsCerradas} de ${opsCerradasSemana.opsTotal} OPs ya Terminadas · ${opsCerradasSemana.opsAbiertas} siguen abiertas (Lanzada)`;
+  renderTablaResumenOPsAlterno(opsCerradasSemana, opsConsumidasInfo);
 
   const pctVsEstandar = (v)=> md.estandarTotal!==0 ? ((v/md.estandarTotal)*100).toFixed(1) : '0.0';
 
@@ -5839,6 +5980,7 @@ function renderReporteAlterno(){
     metricas: md, opsConsumidasInfo, opsCerradas: opsCerradasSemana, balanceReal: balanceRealSemana,
     topOPs: calcularTopOPsPorDesviacion(lineasFiltradas, 10), topRazones, grupoMaterial, lineasFiltradas: lineasFiltradas
   };
+  renderAcumuladoAlterno();
 }
 
 
@@ -7091,6 +7233,7 @@ document.getElementById('btnExportProgramaFase').addEventListener('click', ()=>{
   await cargarModoPorLineaDesdeDB();
   await cargarRazonesPorLineaDesdeDB();
   await cargarNotasPorOPDesdeDB();
+  await cargarComentariosResumenOPs();
   await cargarMaterialesConAhorroDesdeDB();
   await cargarUmbralDesdeDB();
   await cargarEstandaresDesdeDB();
