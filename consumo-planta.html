@@ -927,7 +927,34 @@ select.razon.empty{border-color:var(--warn); background:#fbf0dd;}
 
         <div id="panel-cargas">
           <h3>Cargar Información del día</h3>
-          <div class="field-hint" style="margin-bottom:14px;">Sube los dos archivos juntos cada vez que tengas información nueva. El de Estándares no es un catálogo fijo — se actualiza constantemente conforme se abren/cierran OPs, así que súbelo junto con los movimientos cada vez.</div>
+          <div class="field-hint" style="margin-bottom:14px;">Sube los archivos que tengas con información nueva. El de Estándares no es un catálogo fijo — se actualiza constantemente conforme se abren/cierran OPs, así que súbelo cada vez que haya cambios.</div>
+
+          <div id="bcSyncCard" style="border:1px solid var(--border, #d9dee3); border-radius:8px; padding:14px; margin-bottom:18px;">
+            <div class="section-title" style="margin-top:0;">Actualización automática desde Business Central (Estándares y Avance)</div>
+            <div id="bcSyncEstado" class="field-hint" style="margin-bottom:10px;">Consultando estado...</div>
+            <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end;">
+              <div class="field" style="margin-bottom:0;"><label><input type="checkbox" id="bcActivo"> Activa</label></div>
+              <div class="field" style="margin-bottom:0;"><label>Días hacia atrás</label><input type="number" id="bcDiasAtras" min="0" max="120" style="width:80px;"></div>
+              <div class="field" style="margin-bottom:0;"><label>Días hacia adelante</label><input type="number" id="bcDiasAdelante" min="0" max="120" style="width:80px;"></div>
+              <div class="field" style="margin-bottom:0;"><label>Estados (Estándares)</label>
+                <label style="font-weight:normal;"><input type="checkbox" id="bcEstLanzada"> Lanzada</label>
+                <label style="font-weight:normal;"><input type="checkbox" id="bcEstTerminada"> Terminada</label></div>
+              <div class="field" style="margin-bottom:0;"><label>Centro de trabajo (Avance) empieza con</label><input type="text" id="bcPrefijoAvance" style="width:140px;"></div>
+            </div>
+            <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; margin-top:10px;">
+              <div class="field" style="margin-bottom:0;"><label>Cada (horas)</label><input type="number" id="bcCadaHoras" min="1" max="24" style="width:70px;"></div>
+              <div class="field" style="margin-bottom:0;"><label>Desde (hora)</label><input type="number" id="bcHoraInicio" min="0" max="23" style="width:70px;"></div>
+              <div class="field" style="margin-bottom:0;"><label>Hasta (hora)</label><input type="number" id="bcHoraFin" min="0" max="23" style="width:70px;"></div>
+              <div class="field" style="margin-bottom:0;"><label>Días</label><span id="bcDias"></span></div>
+            </div>
+            <div style="margin-top:12px; display:flex; gap:8px; flex-wrap:wrap;">
+              <button class="btn" id="btnGuardarBC">Guardar configuración</button>
+              <button class="btn primary" id="btnActualizarBC">Actualizar ahora</button>
+            </div>
+            <div id="bcSyncStatus"></div>
+          </div>
+
+          <div class="field-hint" style="margin-bottom:10px;">Carga manual (opcional, por si necesitas subir un archivo a mano):</div>
 
           <div class="field">
             <label>1. Excel de Estándares (Líneas de componentes de pedido de producción)</label>
@@ -936,19 +963,13 @@ select.razon.empty{border-color:var(--warn); background:#fbf0dd;}
           </div>
 
           <div class="field">
-            <label>2. Excel de Movimientos (Consumo)</label>
-            <input type="file" id="fileMovimientos" accept=".xlsx,.xls">
-            <div class="field-hint">La fecha de cada movimiento sale del propio archivo — puedes subir uno o varios días juntos.</div>
-          </div>
-
-          <div class="field">
-            <label>3. Excel de Avance del Programa (opcional, solo informativo)</label>
+            <label>2. Excel de Avance del Programa (opcional, solo informativo)</label>
             <input type="file" id="fileAvance" accept=".xlsx,.xls">
             <div class="field-hint">Da el total de muebles vs. terminados por OP. No afecta ningún cálculo de $ — es solo para que veas el contexto. Si una OP no aparece en este archivo, se asume 100% completada.</div>
           </div>
 
           <div class="field">
-            <label>4. Excel de Rechazos de Calidad (opcional, solo informativo)</label>
+            <label>3. Excel de Rechazos de Calidad (opcional, solo informativo)</label>
             <input type="file" id="fileRechazos" accept=".xlsx,.xls">
             <div class="field-hint">El archivo con la hoja "MATRIZ DE RECHAZOS". Se cruza automáticamente con las OPs que tengan sobreconsumo (por los últimos 4 dígitos de la OP, o por Modelo si la OP no viene). No afecta ningún cálculo de $, solo te avisa si hay un rechazo relacionado.</div>
           </div>
@@ -1637,7 +1658,112 @@ async function cargarTodoAdmin(){
   renderHistorialReportes();
   renderHistorialCargas();
   renderDiagnosticoFechaOriginal();
+  renderIntegracionBC();
 }
+
+/* ============================================================
+   ADMIN: ACTUALIZACION AUTOMATICA DESDE BUSINESS CENTRAL
+   (la hace la Cloud Function; aqui solo se configura y se ve el estado)
+   ============================================================ */
+const BC_CONFIG_DEFAULT = {activo:true, diasAtras:15, diasAdelante:10, estados:['Released','Finished'], prefijoCentroAvance:'ENSAMBLE', horaInicio:8, horaFin:18, cadaHoras:2, dias:[1,2,3,4,5]};
+const BC_NOMBRES_DIA = ['D','L','M','Mi','J','V','S'];
+let bcConfigActual = {...BC_CONFIG_DEFAULT};
+
+function fmtFechaHoraBC(iso){
+  if(!iso) return '—';
+  return new Date(iso).toLocaleString('es-MX', {day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'});
+}
+
+async function renderEstadoBC(){
+  const el = document.getElementById('bcSyncEstado');
+  try{
+    const doc = await db.collection('config').doc('integracionBCEstado').get();
+    if(!doc.exists){ el.innerHTML = 'Aún no ha corrido ninguna actualización automática.'; return; }
+    const e = doc.data();
+    if(e.enCurso){ el.innerHTML = `<span style="color:var(--accent);">Actualizando desde Business Central (inició ${fmtFechaHoraBC(e.inicio)})...</span>`; return; }
+    if(!e.ok){ el.innerHTML = `<span style="color:var(--bad);">Última actualización ${fmtFechaHoraBC(e.ultimaEjecucion)} con error: ${escHTMLTransf(e.error || '')}</span>`; return; }
+    const es = e.estandares || {}, av = e.avance || {};
+    el.innerHTML = `<span style="color:var(--good);">Última actualización: ${fmtFechaHoraBC(e.ultimaEjecucion)}</span> (${e.origen === 'manual' ? 'Actualizar ahora' : 'automática'}, ${e.segundos ?? '?'} s).<br>`
+      + `Estándares ${es.desde} a ${es.hasta}: ${es.total ?? 0} líneas OP+SKU — ${es.nuevas ?? 0} nuevas, ${es.actualizadas ?? 0} actualizadas, ${es.eliminadas ?? 0} eliminadas.<br>`
+      + `Avance: ${av.total ?? 0} OPs — ${av.nuevas ?? 0} nuevas, ${av.actualizadas ?? 0} actualizadas.`;
+  }catch(err){ el.textContent = 'No se pudo leer el estado: ' + err.message; }
+}
+
+async function renderIntegracionBC(){
+  try{
+    const doc = await db.collection('config').doc('integracionBC').get();
+    bcConfigActual = {...BC_CONFIG_DEFAULT, ...(doc.exists ? doc.data() : {})};
+  }catch(err){ bcConfigActual = {...BC_CONFIG_DEFAULT}; }
+  const c = bcConfigActual;
+  document.getElementById('bcActivo').checked = !!c.activo;
+  document.getElementById('bcDiasAtras').value = c.diasAtras;
+  document.getElementById('bcDiasAdelante').value = c.diasAdelante;
+  document.getElementById('bcEstLanzada').checked = c.estados.includes('Released');
+  document.getElementById('bcEstTerminada').checked = c.estados.includes('Finished');
+  document.getElementById('bcPrefijoAvance').value = c.prefijoCentroAvance || '';
+  document.getElementById('bcCadaHoras').value = c.cadaHoras;
+  document.getElementById('bcHoraInicio').value = c.horaInicio;
+  document.getElementById('bcHoraFin').value = c.horaFin;
+  document.getElementById('bcDias').innerHTML = [1,2,3,4,5,6,0].map(d =>
+    `<label style="font-weight:normal; margin-right:6px;"><input type="checkbox" class="bc-dia" value="${d}" ${c.dias.includes(d)?'checked':''}> ${BC_NOMBRES_DIA[d]}</label>`).join('');
+  renderEstadoBC();
+}
+
+document.getElementById('btnGuardarBC').addEventListener('click', async ()=>{
+  const st = document.getElementById('bcSyncStatus');
+  const entero = (id, min, max) => { const n = parseInt(document.getElementById(id).value, 10); return isNaN(n) ? null : Math.min(max, Math.max(min, n)); };
+  const estados = [];
+  if(document.getElementById('bcEstLanzada').checked) estados.push('Released');
+  if(document.getElementById('bcEstTerminada').checked) estados.push('Finished');
+  const nueva = {
+    activo: document.getElementById('bcActivo').checked,
+    diasAtras: entero('bcDiasAtras', 0, 120), diasAdelante: entero('bcDiasAdelante', 0, 120),
+    estados,
+    prefijoCentroAvance: document.getElementById('bcPrefijoAvance').value.trim().toUpperCase(),
+    cadaHoras: entero('bcCadaHoras', 1, 24), horaInicio: entero('bcHoraInicio', 0, 23), horaFin: entero('bcHoraFin', 0, 23),
+    dias: [...document.querySelectorAll('.bc-dia:checked')].map(x => parseInt(x.value, 10))
+  };
+  if(Object.values(nueva).some(v => v === null) || !estados.length || !nueva.dias.length || nueva.horaFin < nueva.horaInicio){
+    st.innerHTML = '<div class="status-msg err">Revisa los datos: todos los números son obligatorios, al menos un estado y un día, y "Hasta" no puede ser menor que "Desde".</div>';
+    return;
+  }
+  await db.collection('config').doc('integracionBC').set(nueva);
+  bcConfigActual = nueva;
+  st.innerHTML = '<div class="status-msg ok">Configuración guardada. Se aplica desde la siguiente hora en punto.</div>';
+});
+
+document.getElementById('btnActualizarBC').addEventListener('click', async ()=>{
+  const st = document.getElementById('bcSyncStatus');
+  const btn = document.getElementById('btnActualizarBC');
+  btn.disabled = true;
+  st.innerHTML = '<div class="status-msg info">Pidiendo la información a Business Central... (tarda alrededor de 1 a 3 minutos)</div>';
+  try{
+    const ref = db.collection('solicitudesSyncBC').doc(Date.now().toString());
+    await ref.set({fechaHora: new Date().toISOString(), estado: 'pendiente'});
+    const inicio = Date.now();
+    let estado = 'pendiente', mensaje = '';
+    while(Date.now() - inicio < 10*60*1000){
+      await new Promise(r => setTimeout(r, 5000));
+      const d = (await ref.get()).data() || {};
+      estado = d.estado; mensaje = d.mensaje || '';
+      if(estado === 'ok' || estado === 'error' || estado === 'omitido') break;
+      if(estado === 'pendiente' && Date.now() - inicio > 90*1000){ mensaje = 'La función de la nube no respondió. ¿Ya está desplegada?'; estado = 'error'; break; }
+    }
+    if(estado === 'ok'){
+      st.innerHTML = '<div class="status-msg ok">Listo. Recarga la página (Ctrl+F5) para ver las cifras actualizadas.</div>';
+      renderHistorialCargas();
+    } else if(estado === 'omitido'){
+      st.innerHTML = `<div class="status-msg info">${escHTMLTransf(mensaje)}</div>`;
+    } else {
+      st.innerHTML = `<div class="status-msg err">No se pudo actualizar: ${escHTMLTransf(mensaje || 'tardó demasiado')}</div>`;
+    }
+  }catch(err){
+    st.innerHTML = `<div class="status-msg err">Error: ${escHTMLTransf(err.message)}</div>`;
+  }finally{
+    btn.disabled = false;
+    renderEstadoBC();
+  }
+});
 
 async function registrarCarga(tipo, nombreArchivo, resumen){
   const id = Date.now().toString() + '_' + Math.random().toString(36).slice(2,7);
@@ -4065,11 +4191,10 @@ function leerExcelComoJSON(file){
 document.getElementById('btnProcesarMovimientos').addEventListener('click', async ()=>{
   const statusEl = document.getElementById('cargaStatus');
   const fEstandares = document.getElementById('fileEstandares').files[0];
-  const fMov = document.getElementById('fileMovimientos').files[0];
   const fAvance = document.getElementById('fileAvance').files[0];
   const fRechazos = document.getElementById('fileRechazos').files[0];
 
-  if(!fEstandares && !fMov && !fAvance && !fRechazos){
+  if(!fEstandares && !fAvance && !fRechazos){
     statusEl.innerHTML = '<div class="status-msg err">Selecciona al menos un archivo</div>';
     return;
   }
@@ -4078,7 +4203,6 @@ document.getElementById('btnProcesarMovimientos').addEventListener('click', asyn
     // Se limpian despues de procesar para que un archivo viejo ya seleccionado
     // no se vuelva a subir por accidente la proxima vez que le des "Procesar Todo".
     document.getElementById('fileEstandares').value = '';
-    document.getElementById('fileMovimientos').value = '';
     document.getElementById('fileAvance').value = '';
     document.getElementById('fileRechazos').value = '';
   }
@@ -4101,44 +4225,8 @@ document.getElementById('btnProcesarMovimientos').addEventListener('click', asyn
       await registrarCarga('Rechazos', fRechazos.name, `${resRechazos.total} registros actualizados`);
     }
 
-    if(!fMov){
-      statusEl.innerHTML = `<div class="status-msg ok">${mensajeEstandares}(No se subió archivo de movimientos, así que no se generó reporte nuevo.)</div>`;
-      renderHistorialCargas();
-      limpiarInputsArchivos();
-      return;
-    }
-
-    statusEl.innerHTML = `<div class="status-msg info">${mensajeEstandares}Procesando movimientos...</div>`;
-    const movRows = await leerExcelComoJSON(fMov);
-    const porFecha = procesarMovimientos(movRows);
-    const fechas = Object.keys(porFecha).sort();
-
-    if(fechas.length === 0){
-      statusEl.innerHTML = `<div class="status-msg err">${mensajeEstandares}No se encontraron movimientos de tipo "Consumo" en este archivo.</div>`;
-      renderHistorialCargas();
-      limpiarInputsArchivos();
-      return;
-    }
-
-    for(const fecha of fechas){
-      await db.collection('reportes').doc(fecha).set({
-        fecha,
-        umbralUsado: UMBRAL,
-        lineas: porFecha[fecha],
-        generadoEn: serverTimestampValue()
-      });
-    }
-
-    const totalLineas = fechas.reduce((s,f)=>s+porFecha[f].length, 0);
-    await registrarCarga('Movimientos', fMov.name, `${fechas.length} día(s) (${fechas.join(', ')}), ${totalLineas} líneas`);
-    const lineasSinEstandar = fechas.flatMap(f => porFecha[f].filter(l=>!l.tieneEstandar).map(l=>({...l, fecha:f})));
-    statusEl.innerHTML = `<div class="status-msg ok">${mensajeEstandares}Movimientos: ${fechas.length} día(s) guardado(s) (${fechas.join(', ')}), ${totalLineas} líneas en total.
-      ${lineasSinEstandar.length>0 ? `<br><strong style="color:var(--bad);">⚠ ${lineasSinEstandar.length} línea(s) sin estándar encontrado</strong> — asígnalas abajo.` : 'Todas las líneas encontraron su estándar. ✓'}
-    </div>`;
-    renderListaSinEstandar(lineasSinEstandar);
+    statusEl.innerHTML = `<div class="status-msg ok">${mensajeEstandares}</div>`;
     renderHistorialCargas();
-    lineasHistoricoCache = null; consumoAcumuladoCache = null;
-    renderHistorialReportes();
     limpiarInputsArchivos();
   }catch(err){
     console.error(err);
