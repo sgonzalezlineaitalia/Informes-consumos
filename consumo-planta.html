@@ -945,7 +945,7 @@ select.razon.empty{border-color:var(--warn); background:#fbf0dd;}
               <div class="field" style="margin-bottom:0;"><label>Cada (horas)</label><input type="number" id="bcCadaHoras" min="1" max="24" style="width:70px;"></div>
               <div class="field" style="margin-bottom:0;"><label>Desde (hora)</label><input type="number" id="bcHoraInicio" min="0" max="23" style="width:70px;"></div>
               <div class="field" style="margin-bottom:0;"><label>Hasta (hora)</label><input type="number" id="bcHoraFin" min="0" max="23" style="width:70px;"></div>
-              <div class="field" style="margin-bottom:0;"><label>Días</label><span id="bcDias"></span></div>
+              <div class="field" style="margin-bottom:0;"><label>Días</label><span id="bcDias" style="display:flex; flex-wrap:nowrap; align-items:center; gap:10px; min-height:34px;"></span></div>
             </div>
             <div style="margin-top:12px; display:flex; gap:8px; flex-wrap:wrap;">
               <button class="btn" id="btnGuardarBC">Guardar configuración</button>
@@ -1705,7 +1705,7 @@ async function renderIntegracionBC(){
   document.getElementById('bcHoraInicio').value = c.horaInicio;
   document.getElementById('bcHoraFin').value = c.horaFin;
   document.getElementById('bcDias').innerHTML = [1,2,3,4,5,6,0].map(d =>
-    `<label style="font-weight:normal; margin-right:6px;"><input type="checkbox" class="bc-dia" value="${d}" ${c.dias.includes(d)?'checked':''}> ${BC_NOMBRES_DIA[d]}</label>`).join('');
+    `<label style="font-weight:normal; display:inline-flex; align-items:center; gap:3px; margin:0; white-space:nowrap;"><input type="checkbox" class="bc-dia" value="${d}" ${c.dias.includes(d)?'checked':''} style="width:auto; margin:0;"> ${BC_NOMBRES_DIA[d]}</label>`).join('');
   renderEstadoBC();
 }
 
