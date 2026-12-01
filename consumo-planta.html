@@ -177,6 +177,20 @@ tr.clickable:hover{background:var(--panel-2);}
 .table-scroll thead th:hover{color:var(--text);}
 .table-scroll thead th .sort-arrow{margin-left:4px; opacity:0.5; font-size:10px;}
 .table-scroll thead th.sorted .sort-arrow{opacity:1; color:var(--accent);}
+/* Filtros tipo Excel en todas las tablas */
+.ft-btn{display:inline-block; margin-left:5px; padding:0 4px; border-radius:4px; cursor:pointer; opacity:.45; font-size:10px; line-height:16px; vertical-align:middle;}
+.ft-btn:hover{opacity:1; background:var(--line);}
+.ft-btn.activo{opacity:1; background:var(--accent); color:#fff;}
+.ft-pop{position:fixed; z-index:1000; background:var(--panel); border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.18); padding:10px; width:260px; font-size:12px; text-transform:none; letter-spacing:0; font-weight:400; color:var(--text);}
+.ft-pop input[type=text]{width:100%; box-sizing:border-box; padding:6px 8px; margin-bottom:6px; border:1px solid var(--line); border-radius:6px; font-size:12px;}
+.ft-pop .ft-lista{max-height:240px; overflow-y:auto; border:1px solid var(--line); border-radius:6px; padding:4px 6px; margin-bottom:8px;}
+.ft-pop label{display:flex; gap:6px; align-items:center; padding:2px 0; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.ft-pop label .ft-n{margin-left:auto; color:var(--muted); font-size:11px;}
+.ft-pop .ft-acciones{display:flex; gap:6px; justify-content:flex-end;}
+.ft-pop button{padding:5px 10px; border-radius:6px; border:1px solid var(--line); background:var(--panel-2); cursor:pointer; font-size:12px;}
+.ft-pop button.ft-ok{background:var(--accent); color:#fff; border-color:var(--accent);}
+.ft-barra{font-size:12px; color:var(--muted); margin:4px 0 6px; display:flex; gap:10px; align-items:center;}
+.ft-barra a{color:var(--accent); cursor:pointer; text-decoration:underline;}
 .pct{font-weight:600;}
 .pct.alert{color:var(--bad);}
 .pct.ahorro{color:var(--good); font-weight:600;}
@@ -7476,6 +7490,237 @@ document.getElementById('btnExportProgramaFase').addEventListener('click', ()=>{
   document.getElementById('ultimaActualizacionInfo').textContent = `Datos cargados al abrir: ${ahoraInit.toLocaleDateString('es-MX')} ${ahoraInit.toLocaleTimeString('es-MX', {hour:'2-digit', minute:'2-digit', second:'2-digit'})} (${Object.keys(ESTANDARES_OP).length} líneas de Estándares en catálogo) — dale a "Actualizar Datos" si subiste algo nuevo desde otra pestaña.`;
   renderSemanaPrograma();
 })();
+
+/* ============================================================
+   FILTROS TIPO EXCEL EN TODAS LAS TABLAS
+   Cada encabezado lleva un botón ▾ con lista de valores (con buscador).
+   Se aplica solo a cualquier tabla, también a las que se dibujan después
+   (MutationObserver), y el filtro se conserva cuando la tabla se vuelve a dibujar.
+   Solo oculta filas en pantalla: no cambia cálculos, totales ni exportaciones.
+   Para excluir una tabla: <table data-sin-filtro>.
+   ============================================================ */
+const FILTROS_TABLA = {};   // claveTabla -> {col: {encabezado, valores:[...]}}
+let ftPop = null;
+
+function ftClave(t){
+  if(t.dataset.ftClave) return t.dataset.ftClave;
+  const tb = t.tBodies[0];
+  let clave = t.id || (tb && tb.id) || (t.tHead && t.tHead.id);
+  if(!clave){
+    const cont = t.parentElement && t.parentElement.closest('[id]');
+    clave = (cont ? cont.id : 'doc') + '#' + (cont ? [...cont.querySelectorAll('table')].indexOf(t) : 0);
+  }
+  t.dataset.ftClave = clave;
+  return clave;
+}
+function ftTextoCelda(c){
+  if(!c) return '';
+  const sel = c.querySelector('select');
+  if(sel) return sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex].text.trim() : '';
+  const inp = c.querySelector('input:not([type=checkbox]):not([type=radio]), textarea');
+  if(inp) return String(inp.value || '').trim();
+  const chk = c.querySelector('input[type=checkbox]');
+  if(chk && !c.textContent.trim()) return chk.checked ? 'Sí' : 'No';
+  return c.textContent.replace(/\s+/g, ' ').trim();
+}
+function ftCeldaEn(tr, col){
+  let i = 0;
+  for(const c of tr.cells){ const span = c.colSpan || 1; if(col >= i && col < i + span) return i === col ? c : null; i += span; }
+  return null;
+}
+function ftValor(tr, col){ const v = ftTextoCelda(ftCeldaEn(tr, col)); return v === '' ? '(Vacías)' : v; }
+function ftFilas(t){ const r = []; for(const tb of t.tBodies) r.push(...tb.rows); return r; }
+// Filas que nunca se ocultan: mensajes de "sin datos", agrupadores de una sola celda y totales.
+function ftFilaFija(tr){
+  if(tr.cells.length <= 1) return true;
+  if(tr.classList.contains('fila-total')) return true;
+  return /^TOTAL/i.test(ftTextoCelda(tr.cells[0]));
+}
+function ftPasa(tr, est, excepto){
+  for(const [col, f] of Object.entries(est || {})){
+    if(String(col) === String(excepto)) continue;
+    if(!f.valores.includes(ftValor(tr, +col))) return false;
+  }
+  return true;
+}
+function ftNumero(v){ const n = parseFloat(String(v).replace(/[$,%\s]/g, '')); return /^[-$\d.,%\s]+$/.test(String(v)) && !isNaN(n) ? n : null; }
+function ftComparar(a, b){
+  const x = ftNumero(a), y = ftNumero(b);
+  if(x !== null && y !== null) return x - y;
+  return a.localeCompare(b, 'es', {numeric: true});
+}
+function ftEncabezados(t){
+  const filaH = t.tHead && t.tHead.rows[t.tHead.rows.length - 1];
+  if(!filaH) return [];
+  const r = []; let i = 0;
+  for(const th of filaH.cells){ r.push({th, col: i}); i += th.colSpan || 1; }
+  return r;
+}
+function ftTextoEncabezado(th){
+  const c = th.cloneNode(true);
+  c.querySelectorAll('.ft-btn, .sort-arrow').forEach(e => e.remove());
+  return c.textContent.replace(/\s+/g, ' ').trim();
+}
+
+function ftPreparar(t){
+  const clave = ftClave(t);
+  const est = FILTROS_TABLA[clave];
+  ftEncabezados(t).forEach(({th, col}) => {
+    let btn = th.querySelector(':scope > .ft-btn');
+    const texto = ftTextoEncabezado(th);
+    if(!btn){
+      if(!texto || th.querySelector('input, select, button')) return;
+      btn = document.createElement('span');
+      btn.className = 'ft-btn';
+      btn.textContent = '▾';
+      btn.title = 'Filtrar esta columna';
+      btn.addEventListener('click', e => { e.stopPropagation(); e.preventDefault(); ftAbrir(t, col, btn); });
+      th.appendChild(btn);
+    }
+    // Si la tabla cambió de columnas, el filtro de esa posición ya no aplica.
+    if(est && est[col] && est[col].encabezado !== texto) delete est[col];
+    btn.classList.toggle('activo', !!(est && est[col]));
+  });
+  if(est && !Object.keys(est).length) delete FILTROS_TABLA[clave];
+}
+
+function ftAplicar(t){
+  const est = FILTROS_TABLA[ftClave(t)];
+  if(!est && !t._ftUsado) return;
+  t._ftUsado = true;
+  let vis = 0, tot = 0;
+  ftFilas(t).forEach(tr => {
+    if(ftFilaFija(tr)){
+      if(tr.dataset.ftOculta){ tr.style.display = ''; delete tr.dataset.ftOculta; }
+      return;
+    }
+    const pasa = ftPasa(tr, est);
+    if(pasa){
+      if(tr.dataset.ftOculta){ tr.style.display = ''; delete tr.dataset.ftOculta; }
+    } else if(!tr.dataset.ftOculta && tr.style.display !== 'none'){
+      tr.style.display = 'none'; tr.dataset.ftOculta = '1';
+    }
+    tot++;
+    if(pasa) vis++;
+  });
+  ftBarra(t, est, vis, tot);
+}
+
+function ftBarra(t, est, vis, tot){
+  const ancla = t.parentElement && t.parentElement.classList.contains('table-scroll') ? t.parentElement : t;
+  let barra = ancla.previousElementSibling && ancla.previousElementSibling.classList.contains('ft-barra') ? ancla.previousElementSibling : null;
+  if(!est){ if(barra) barra.remove(); return; }
+  if(!barra){
+    barra = document.createElement('div');
+    barra.className = 'ft-barra';
+    barra.innerHTML = '<span class="ft-texto"></span><a>Quitar filtros</a>';
+    barra.querySelector('a').addEventListener('click', () => { delete FILTROS_TABLA[ftClave(t)]; ftPreparar(t); ftAplicar(t); });
+    ancla.parentNode.insertBefore(barra, ancla);
+  }
+  const cols = Object.values(est).map(f => f.encabezado).join(', ');
+  const txt = `Filtrado por ${cols}: mostrando ${vis} de ${tot} filas.`;
+  const span = barra.querySelector('.ft-texto');
+  if(span.textContent !== txt) span.textContent = txt;
+}
+
+function ftCerrar(){ if(ftPop){ ftPop.remove(); ftPop = null; } }
+
+function ftAbrir(t, col, btn){
+  const yaAbierto = ftPop && ftPop._btn === btn;
+  ftCerrar();
+  if(yaAbierto) return;
+  const clave = ftClave(t);
+  const est = FILTROS_TABLA[clave] || {};
+  const actual = est[col];
+  // Valores de esta columna entre las filas que dejan pasar los OTROS filtros (como Excel).
+  const cuenta = new Map();
+  ftFilas(t).forEach(tr => {
+    if(ftFilaFija(tr) || !ftPasa(tr, est, col)) return;
+    if(tr.style.display === 'none' && !tr.dataset.ftOculta) return; // oculta por la propia app
+    const v = ftValor(tr, col);
+    cuenta.set(v, (cuenta.get(v) || 0) + 1);
+  });
+  const valores = [...cuenta.keys()].sort(ftComparar);
+  const marcados = new Set(actual ? actual.valores.filter(v => cuenta.has(v)) : valores);
+
+  const pop = document.createElement('div');
+  pop.className = 'ft-pop';
+  pop._btn = btn;
+  pop.innerHTML = `<input type="text" class="ft-buscar" placeholder="Buscar...">
+    <div class="ft-lista"></div>
+    <div class="ft-acciones"><button class="ft-limpiar">Quitar filtro</button><button class="ft-ok">Aceptar</button></div>`;
+  const lista = pop.querySelector('.ft-lista');
+  const buscar = pop.querySelector('.ft-buscar');
+  const MAX = 500;
+  function pintar(){
+    const q = quitarAcentos(buscar.value.trim().toUpperCase());
+    const vista = valores.filter(v => !q || quitarAcentos(v.toUpperCase()).includes(q));
+    const todos = vista.length > 0 && vista.every(v => marcados.has(v));
+    lista.innerHTML = `<label><input type="checkbox" class="ft-todos" ${todos ? 'checked' : ''}> <b>(Seleccionar todo${q ? ' lo encontrado' : ''})</b></label>` +
+      vista.slice(0, MAX).map((v, i) => `<label title="${escHTMLTransf(v)}"><input type="checkbox" data-i="${valores.indexOf(v)}" ${marcados.has(v) ? 'checked' : ''}> <span>${escHTMLTransf(v)}</span><span class="ft-n">${cuenta.get(v)}</span></label>`).join('') +
+      (vista.length > MAX ? `<div style="color:var(--muted); padding:4px 0;">Hay ${vista.length - MAX} valores más: usa el buscador.</div>` : '') +
+      (!vista.length ? '<div style="color:var(--muted); padding:4px 0;">Sin coincidencias.</div>' : '');
+    lista.querySelector('.ft-todos').addEventListener('change', e => { vista.forEach(v => e.target.checked ? marcados.add(v) : marcados.delete(v)); pintar(); });
+    lista.querySelectorAll('input[data-i]').forEach(ch => ch.addEventListener('change', () => {
+      const v = valores[+ch.dataset.i]; ch.checked ? marcados.add(v) : marcados.delete(v);
+      lista.querySelector('.ft-todos').checked = vista.every(x => marcados.has(x));
+    }));
+  }
+  buscar.addEventListener('input', pintar);
+  buscar.addEventListener('keydown', e => { if(e.key === 'Enter') pop.querySelector('.ft-ok').click(); });
+  pop.querySelector('.ft-limpiar').addEventListener('click', () => {
+    if(FILTROS_TABLA[clave]){ delete FILTROS_TABLA[clave][col]; if(!Object.keys(FILTROS_TABLA[clave]).length) delete FILTROS_TABLA[clave]; }
+    ftCerrar(); ftPreparar(t); ftAplicar(t);
+  });
+  pop.querySelector('.ft-ok').addEventListener('click', () => {
+    // Con buscador: solo cuenta lo encontrado y marcado (como Excel).
+    const q = quitarAcentos(buscar.value.trim().toUpperCase());
+    let sel = valores.filter(v => marcados.has(v) && (!q || quitarAcentos(v.toUpperCase()).includes(q)));
+    if(sel.length === valores.length){
+      if(FILTROS_TABLA[clave]){ delete FILTROS_TABLA[clave][col]; if(!Object.keys(FILTROS_TABLA[clave]).length) delete FILTROS_TABLA[clave]; }
+    } else {
+      const th = ftEncabezados(t).find(x => x.col === col).th;
+      FILTROS_TABLA[clave] = FILTROS_TABLA[clave] || {};
+      FILTROS_TABLA[clave][col] = {encabezado: ftTextoEncabezado(th), valores: sel};
+    }
+    ftCerrar(); ftPreparar(t); ftAplicar(t);
+  });
+  pop.addEventListener('click', e => e.stopPropagation());
+  document.body.appendChild(pop);
+  pintar();
+  const r = btn.getBoundingClientRect();
+  const ancho = 260, alto = pop.offsetHeight || 340;
+  pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - ancho - 8)) + 'px';
+  pop.style.top = (r.bottom + alto + 8 > window.innerHeight ? Math.max(8, r.top - alto - 4) : r.bottom + 4) + 'px';
+  ftPop = pop;
+  buscar.focus();
+}
+
+function ftEscanear(){
+  document.querySelectorAll('table').forEach(t => {
+    if(t.hasAttribute('data-sin-filtro') || t.closest('.ft-pop') || !t.tHead) return;
+    ftPreparar(t);
+    ftAplicar(t);
+  });
+}
+function ftEsNuestro(m){
+  const enFt = n => n.nodeType === 1 && (n.classList.contains('ft-btn') || n.classList.contains('ft-barra') || n.classList.contains('ft-pop'));
+  const tgt = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+  if(tgt && tgt.closest && tgt.closest('.ft-barra, .ft-pop')) return true;
+  const nodos = [...m.addedNodes, ...m.removedNodes];
+  return nodos.length > 0 && nodos.every(enFt);
+}
+let ftTimer = null;
+new MutationObserver(muts => {
+  if(muts.every(ftEsNuestro)) return;
+  clearTimeout(ftTimer);
+  ftTimer = setTimeout(ftEscanear, 40);
+}).observe(document.body, {childList: true, subtree: true});
+document.addEventListener('click', ftCerrar);
+document.addEventListener('keydown', e => { if(e.key === 'Escape') ftCerrar(); });
+window.addEventListener('resize', ftCerrar);
+document.addEventListener('scroll', e => { if(ftPop && !ftPop.contains(e.target)) ftCerrar(); }, true);
+ftEscanear();
 </script>
 </body>
 </html>
