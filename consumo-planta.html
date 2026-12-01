@@ -248,6 +248,7 @@ select.razon.empty{border-color:var(--warn); background:#fbf0dd;}
     <div class="sidebar-section-label">Seguimiento</div>
     <button class="sidebar-btn" id="sbMinuta" onclick="irAMinuta()">📝 Minuta (acuerdos del equipo)</button>
     <button class="sidebar-btn" id="sbBitacora" onclick="irABitacora()">📒 Bitácora</button>
+    <button class="sidebar-btn" id="sbCambiosOP" onclick="irACambiosOP()">🔔 Cambios en OPs</button>
     </div>
 
     <div class="sidebar-bottom">
@@ -942,7 +943,7 @@ select.razon.empty{border-color:var(--warn); background:#fbf0dd;}
               <div class="field" style="margin-bottom:0;"><label>Centro de trabajo (Avance) empieza con</label><input type="text" id="bcPrefijoAvance" style="width:140px;"></div>
             </div>
             <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; margin-top:10px;">
-              <div class="field" style="margin-bottom:0;"><label>Cada (horas)</label><input type="number" id="bcCadaHoras" min="1" max="24" style="width:70px;"></div>
+              <div class="field" style="margin-bottom:0;"><label>Cada</label><select id="bcCadaMinutos"><option value="15">15 min</option><option value="30">30 min</option><option value="60">1 hora</option><option value="120">2 horas</option><option value="180">3 horas</option></select></div>
               <div class="field" style="margin-bottom:0;"><label>Desde (hora)</label><input type="number" id="bcHoraInicio" min="0" max="23" style="width:70px;"></div>
               <div class="field" style="margin-bottom:0;"><label>Hasta (hora)</label><input type="number" id="bcHoraFin" min="0" max="23" style="width:70px;"></div>
               <div class="field" style="margin-bottom:0;"><label>Días</label><span id="bcDias" style="display:flex; flex-wrap:nowrap; align-items:center; gap:10px; min-height:34px;"></span></div>
@@ -1346,6 +1347,36 @@ select.razon.empty{border-color:var(--warn); background:#fbf0dd;}
   </main>
 </div>
 
+<div id="tab-cambios" class="hidden">
+  <main>
+    <div class="section-title">🔔 Cambios en OPs</div>
+    <div class="field-hint" style="margin-bottom:16px;">Cambios que se detectan en Business Central al actualizar (cada 15 min): fecha de vencimiento, cantidad estándar de un material, materiales agregados o quitados y cantidad de muebles de la OP. Para sus cálculos la app sigue usando la fecha original de cada OP.</div>
+    <div class="toolbar" style="margin-bottom:10px; gap:10px; flex-wrap:wrap; align-items:flex-end;">
+      <div class="field" style="margin-bottom:0;"><label>Desde</label><input type="date" id="cambiosDesde"></div>
+      <div class="field" style="margin-bottom:0;"><label>Hasta</label><input type="date" id="cambiosHasta"></div>
+      <div class="field" style="margin-bottom:0;"><label>Tipo</label>
+        <select id="cambiosTipo">
+          <option value="">Todos</option>
+          <option value="fecha">Fecha de vencimiento</option>
+          <option value="cantidadEstandar">Cantidad estándar</option>
+          <option value="materialAgregado">Material agregado</option>
+          <option value="materialQuitado">Material quitado</option>
+          <option value="cantidadOP">Cantidad de la OP</option>
+          <option value="opNoEncontrada">OP ya no existe en BC (¿cancelada?)</option>
+        </select></div>
+      <input type="text" id="cambiosBuscar" placeholder="Buscar OP, material o modelo..." style="flex:1; min-width:200px;">
+      <button class="btn small" id="btnExportarCambiosOP">Exportar Excel</button>
+    </div>
+    <div class="field-hint" id="cambiosResumen" style="margin-bottom:10px;"></div>
+    <div class="table-scroll" style="height:auto; max-height:70vh;">
+      <table>
+        <thead><tr><th>Fecha y hora</th><th>OP</th><th>Modelo</th><th>Tipo de cambio</th><th>Material</th><th>Descripción</th><th style="text-align:right;">Antes</th><th style="text-align:right;">Después</th><th style="text-align:right;">Diferencia</th></tr></thead>
+        <tbody id="cambiosTbody"></tbody>
+      </table>
+    </div>
+  </main>
+</div>
+
 <div id="tab-minuta" class="hidden">
   <div id="minuta-nivel-lista">
     <main>
@@ -1572,7 +1603,7 @@ function marcarSidebarActivo(id){
   const btn = document.getElementById(id);
   if(btn) btn.classList.add('active');
 }
-const TABS_APP = ['tab-viewer','tab-admin','tab-minuta','tab-transferencias','tab-centros','tab-bitacora'];
+const TABS_APP = ['tab-viewer','tab-admin','tab-minuta','tab-transferencias','tab-centros','tab-bitacora','tab-cambios'];
 function mostrarTab(id){
   TABS_APP.forEach(t=> document.getElementById(t).classList.toggle('hidden', t !== id));
 }
@@ -1665,7 +1696,7 @@ async function cargarTodoAdmin(){
    ADMIN: ACTUALIZACION AUTOMATICA DESDE BUSINESS CENTRAL
    (la hace la Cloud Function; aqui solo se configura y se ve el estado)
    ============================================================ */
-const BC_CONFIG_DEFAULT = {activo:true, diasAtras:15, diasAdelante:10, estados:['Released','Finished'], prefijoCentroAvance:'ENSAMBLE', horaInicio:8, horaFin:18, cadaHoras:2, dias:[1,2,3,4,5]};
+const BC_CONFIG_DEFAULT = {activo:true, diasAtras:15, diasAdelante:10, estados:['Released','Finished'], prefijoCentroAvance:'ENSAMBLE', horaInicio:8, horaFin:18, cadaMinutos:15, dias:[1,2,3,4,5]};
 const BC_NOMBRES_DIA = ['D','L','M','Mi','J','V','S'];
 let bcConfigActual = {...BC_CONFIG_DEFAULT};
 
@@ -1685,7 +1716,8 @@ async function renderEstadoBC(){
     const es = e.estandares || {}, av = e.avance || {};
     el.innerHTML = `<span style="color:var(--good);">Última actualización: ${fmtFechaHoraBC(e.ultimaEjecucion)}</span> (${e.origen === 'manual' ? 'Actualizar ahora' : 'automática'}, ${e.segundos ?? '?'} s).<br>`
       + `Estándares ${es.desde} a ${es.hasta}: ${es.total ?? 0} líneas OP+SKU — ${es.nuevas ?? 0} nuevas, ${es.actualizadas ?? 0} actualizadas, ${es.eliminadas ?? 0} eliminadas.<br>`
-      + `Avance: ${av.total ?? 0} OPs — ${av.nuevas ?? 0} nuevas, ${av.actualizadas ?? 0} actualizadas.`;
+      + `Avance: ${av.total ?? 0} OPs — ${av.nuevas ?? 0} nuevas, ${av.actualizadas ?? 0} actualizadas.`
+      + (e.cambios ? `<br>Cambios detectados en OPs: ${Object.values(e.cambios).reduce((s, n) => s + n, 0)} (ver <a href="#" onclick="irACambiosOP(); return false;">Cambios en OPs</a>).` : '');
   }catch(err){ el.textContent = 'No se pudo leer el estado: ' + err.message; }
 }
 
@@ -1701,7 +1733,7 @@ async function renderIntegracionBC(){
   document.getElementById('bcEstLanzada').checked = c.estados.includes('Released');
   document.getElementById('bcEstTerminada').checked = c.estados.includes('Finished');
   document.getElementById('bcPrefijoAvance').value = c.prefijoCentroAvance || '';
-  document.getElementById('bcCadaHoras').value = c.cadaHoras;
+  document.getElementById('bcCadaMinutos').value = String(c.cadaMinutos || (c.cadaHoras || 2) * 60);
   document.getElementById('bcHoraInicio').value = c.horaInicio;
   document.getElementById('bcHoraFin').value = c.horaFin;
   document.getElementById('bcDias').innerHTML = [1,2,3,4,5,6,0].map(d =>
@@ -1720,7 +1752,7 @@ document.getElementById('btnGuardarBC').addEventListener('click', async ()=>{
     diasAtras: entero('bcDiasAtras', 0, 120), diasAdelante: entero('bcDiasAdelante', 0, 120),
     estados,
     prefijoCentroAvance: document.getElementById('bcPrefijoAvance').value.trim().toUpperCase(),
-    cadaHoras: entero('bcCadaHoras', 1, 24), horaInicio: entero('bcHoraInicio', 0, 23), horaFin: entero('bcHoraFin', 0, 23),
+    cadaMinutos: parseInt(document.getElementById('bcCadaMinutos').value, 10) || 15, horaInicio: entero('bcHoraInicio', 0, 23), horaFin: entero('bcHoraFin', 0, 23),
     dias: [...document.querySelectorAll('.bc-dia:checked')].map(x => parseInt(x.value, 10))
   };
   if(Object.values(nueva).some(v => v === null) || !estados.length || !nueva.dias.length || nueva.horaFin < nueva.horaInicio){
@@ -1729,7 +1761,7 @@ document.getElementById('btnGuardarBC').addEventListener('click', async ()=>{
   }
   await db.collection('config').doc('integracionBC').set(nueva);
   bcConfigActual = nueva;
-  st.innerHTML = '<div class="status-msg ok">Configuración guardada. Se aplica desde la siguiente hora en punto.</div>';
+  st.innerHTML = '<div class="status-msg ok">Configuración guardada. Se aplica desde el siguiente cuarto de hora.</div>';
 });
 
 document.getElementById('btnActualizarBC').addEventListener('click', async ()=>{
@@ -3064,6 +3096,114 @@ function volverDesdeFaseLegacy(){
   if(modoVistaSemanaCompleta){ vinoDelResumenMensual ? volverAResumenMensualDesdeFase() : volverASemanaPrograma(); }
   else volverADiaPrograma();
 }
+
+/* ============================================================
+   CAMBIOS EN OPs (los registra la Cloud Function al sincronizar con BC)
+   ============================================================ */
+const TIPOS_CAMBIO_OP = {fecha:'Fecha de vencimiento', cantidadEstandar:'Cantidad estándar', materialAgregado:'Material agregado', materialQuitado:'Material quitado', cantidadOP:'Cantidad de la OP', opNoEncontrada:'OP ya no existe en BC (¿cancelada?)'};
+let CAMBIOS_OP = [];
+
+function fechaLocalHoyISO(){ return new Date().toLocaleDateString('en-CA'); }
+
+async function irACambiosOP(){
+  mostrarTab('tab-cambios');
+  marcarSidebarActivo('sbCambiosOP');
+  const d = document.getElementById('cambiosDesde'), h = document.getElementById('cambiosHasta');
+  if(!d.value || !h.value){
+    const hoy = fechaLocalHoyISO();
+    const hace7 = new Date(hoy + 'T12:00:00'); hace7.setDate(hace7.getDate() - 7);
+    d.value = hace7.toLocaleDateString('en-CA');
+    h.value = hoy;
+  }
+  await cargarCambiosOP();
+}
+
+async function cargarCambiosOP(){
+  const tbody = document.getElementById('cambiosTbody');
+  tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; color:var(--muted); padding:16px;">Cargando...</td></tr>';
+  const desde = document.getElementById('cambiosDesde').value, hasta = document.getElementById('cambiosHasta').value;
+  try{
+    const snap = await db.collection('cambiosOP').where('fecha', '>=', desde).where('fecha', '<=', hasta).get();
+    const lista = [];
+    snap.forEach(doc => lista.push(doc.data()));
+    lista.sort((a, b) => (a.fechaHora < b.fechaHora ? 1 : a.fechaHora > b.fechaHora ? -1 : String(a.op).localeCompare(String(b.op))));
+    CAMBIOS_OP = lista;
+  }catch(err){
+    CAMBIOS_OP = [];
+    tbody.innerHTML = `<tr><td colspan="9" style="color:var(--bad); padding:16px;">No se pudieron leer los cambios: ${escHTMLTransf(err.message)}</td></tr>`;
+    return;
+  }
+  renderCambiosOP();
+}
+
+function cambiosOPFiltrados(){
+  const tipo = document.getElementById('cambiosTipo').value;
+  const q = quitarAcentos(document.getElementById('cambiosBuscar').value.trim().toUpperCase());
+  return CAMBIOS_OP.filter(c => {
+    if(tipo && c.tipo !== tipo) return false;
+    if(!q) return true;
+    return quitarAcentos([c.op, c.sku, c.modelo, c.descripcion].join(' ').toUpperCase()).includes(q);
+  });
+}
+
+function diferenciaCambioOP(c){
+  if(c.tipo === 'fecha'){
+    if(!c.antes || !c.despues) return '';
+    const dias = Math.round((new Date(c.despues + 'T12:00:00') - new Date(c.antes + 'T12:00:00')) / 86400000);
+    return (dias > 0 ? '+' : '') + dias + ' día' + (Math.abs(dias) === 1 ? '' : 's');
+  }
+  const a = c.antes ?? 0, d = c.despues ?? 0;
+  const dif = Math.round((d - a) * 1000) / 1000;
+  return (dif > 0 ? '+' : '') + dif.toLocaleString('es-MX', {maximumFractionDigits: 3});
+}
+function valorCambioOP(c, v){
+  if(v == null || v === '') return '—';
+  if(c.tipo === 'fecha' || c.tipo === 'opNoEncontrada') return v;
+  return Number(v).toLocaleString('es-MX', {maximumFractionDigits: 3});
+}
+
+function renderCambiosOP(){
+  const lista = cambiosOPFiltrados();
+  const conteo = {};
+  lista.forEach(c => { conteo[c.tipo] = (conteo[c.tipo] || 0) + 1; });
+  const ops = new Set(lista.map(c => c.op));
+  document.getElementById('cambiosResumen').textContent = lista.length
+    ? `${lista.length} cambio(s) en ${ops.size} OP(s): ` + Object.keys(TIPOS_CAMBIO_OP).filter(t => conteo[t]).map(t => `${TIPOS_CAMBIO_OP[t]} ${conteo[t]}`).join(' · ')
+    : '';
+  const tbody = document.getElementById('cambiosTbody');
+  if(!lista.length){
+    tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; color:var(--muted); padding:16px;">No hay cambios registrados en este periodo.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = lista.map(c => `<tr>
+    <td style="white-space:nowrap;">${escHTMLTransf(fmtFechaHoraBC(c.fechaHora))}</td>
+    <td style="white-space:nowrap;"><strong>${escHTMLTransf(c.op || '')}</strong></td>
+    <td>${escHTMLTransf(c.modelo || '')}</td>
+    <td style="white-space:nowrap;">${escHTMLTransf(TIPOS_CAMBIO_OP[c.tipo] || c.tipo)}</td>
+    <td>${escHTMLTransf(c.sku || '')}</td>
+    <td>${escHTMLTransf(c.descripcion || '')}</td>
+    <td style="text-align:right; white-space:nowrap;">${escHTMLTransf(valorCambioOP(c, c.antes))}</td>
+    <td style="text-align:right; white-space:nowrap;">${escHTMLTransf(valorCambioOP(c, c.despues))}</td>
+    <td style="text-align:right; white-space:nowrap;">${escHTMLTransf(diferenciaCambioOP(c))}</td>
+  </tr>`).join('');
+}
+
+document.getElementById('cambiosDesde').addEventListener('change', cargarCambiosOP);
+document.getElementById('cambiosHasta').addEventListener('change', cargarCambiosOP);
+document.getElementById('cambiosTipo').addEventListener('change', renderCambiosOP);
+document.getElementById('cambiosBuscar').addEventListener('input', renderCambiosOP);
+document.getElementById('btnExportarCambiosOP').addEventListener('click', ()=>{
+  const lista = cambiosOPFiltrados();
+  if(!lista.length){ alert('No hay cambios para exportar con estos filtros.'); return; }
+  const data = lista.map(c => ({
+    'Fecha y hora': fmtFechaHoraBC(c.fechaHora), OP: c.op, Modelo: c.modelo || '', 'Tipo de cambio': TIPOS_CAMBIO_OP[c.tipo] || c.tipo,
+    Material: c.sku || '', 'Descripción': c.descripcion || '', Antes: c.antes ?? '', 'Después': c.despues ?? '', Diferencia: diferenciaCambioOP(c)
+  }));
+  const ws = XLSX.utils.json_to_sheet(data);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Cambios en OPs');
+  XLSX.writeFile(wb, `Cambios_OPs_${document.getElementById('cambiosDesde').value}_a_${document.getElementById('cambiosHasta').value}.xlsx`);
+});
 
 /* ============================================================
    BITACORA (cosas buenas y malas)  --  la Minuta es para acuerdos del equipo
