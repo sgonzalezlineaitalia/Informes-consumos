@@ -191,6 +191,68 @@ tr.clickable:hover{background:var(--panel-2);}
 .ft-pop button.ft-ok{background:var(--accent); color:#fff; border-color:var(--accent);}
 .ft-barra{font-size:12px; color:var(--muted); margin:4px 0 6px; display:flex; gap:10px; align-items:center;}
 .ft-barra a{color:var(--accent); cursor:pointer; text-decoration:underline;}
+.ft-btn.ordenado{opacity:1; color:var(--accent-2); font-weight:700;}
+.ft-btn.activo.ordenado{color:#fff;}
+.ft-pop .ft-orden{display:flex; flex-direction:column; gap:4px; margin-bottom:8px; padding-bottom:8px; border-bottom:1px solid var(--line);}
+.ft-pop .ft-orden button{text-align:left; background:transparent; border:1px solid transparent; display:flex; gap:8px; align-items:center;}
+.ft-pop .ft-orden button:hover{background:var(--panel-2); border-color:var(--line);}
+.ft-pop .ft-orden button.sel{background:#e8f1fa; border-color:#bcdcf5; color:var(--accent-2); font-weight:600;}
+/* Vistas con diseño de tarjetas (Cambios en OPs, Consumo en 0) */
+.vp-head{display:flex; align-items:flex-start; gap:14px; margin-bottom:18px;}
+.vp-icono{width:44px; height:44px; border-radius:12px; display:flex; align-items:center; justify-content:center; font-size:22px; flex-shrink:0;}
+.vp-head h2{margin:0; font-size:20px; font-weight:700; letter-spacing:-.01em;}
+.vp-head p{margin:4px 0 0; font-size:12.5px; color:var(--muted); max-width:860px; line-height:1.45;}
+.vp-filtros{background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:14px 16px; display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end; margin-bottom:16px; box-shadow:0 1px 3px rgba(28,39,51,.05);}
+.vp-filtros .vp-campo{display:flex; flex-direction:column; gap:4px;}
+.vp-filtros label{font-size:10.5px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); font-weight:600;}
+.vp-filtros input, .vp-filtros select{background:var(--panel-2); border:1px solid var(--line); color:var(--text); padding:8px 10px; border-radius:8px; font-size:13px; font-family:var(--sans); min-height:36px;}
+.vp-filtros input:focus, .vp-filtros select:focus{outline:none; border-color:var(--accent); background:var(--panel);}
+.vp-filtros .vp-buscar{flex:1; min-width:220px;}
+.vp-filtros .vp-buscar input{width:100%;}
+.vp-kpis{display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:12px; margin-bottom:18px;}
+.vp-kpi{background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:14px 16px; position:relative; overflow:hidden; box-shadow:0 1px 3px rgba(28,39,51,.05); transition:transform .12s, box-shadow .12s, border-color .12s;}
+.vp-kpi::before{content:''; position:absolute; left:0; top:0; bottom:0; width:4px; background:var(--kpi-color, var(--accent));}
+.vp-kpi .vp-kpi-label{font-size:11px; color:var(--muted); font-weight:600; display:flex; align-items:center; gap:6px;}
+.vp-kpi .vp-kpi-valor{font-size:26px; font-weight:700; margin-top:6px; color:var(--kpi-color, var(--text)); font-family:var(--sans); letter-spacing:-.02em;}
+.vp-kpi .vp-kpi-sub{font-size:11.5px; color:var(--muted); margin-top:2px;}
+.vp-kpi.clic{cursor:pointer;}
+.vp-kpi.clic:hover{transform:translateY(-1px); box-shadow:0 6px 16px rgba(28,39,51,.10);}
+.vp-kpi.sel{border-color:var(--kpi-color, var(--accent)); box-shadow:0 0 0 2px var(--kpi-color, var(--accent)) inset;}
+.vp-barra-resp{display:flex; height:8px; border-radius:6px; overflow:hidden; background:var(--panel-2); margin-top:10px;}
+.vp-barra-resp span{display:block; height:100%;}
+.vp-card{background:var(--panel); border:1px solid var(--line); border-radius:14px; margin-bottom:18px; box-shadow:0 1px 3px rgba(28,39,51,.05); overflow:hidden;}
+.vp-card-head{display:flex; align-items:center; gap:10px; padding:12px 16px; border-bottom:1px solid var(--line);}
+.vp-card-head h3{margin:0; font-size:14px; font-weight:700;}
+.vp-card-head .vp-cuenta{font-size:11.5px; color:var(--muted); background:var(--panel-2); border-radius:10px; padding:2px 8px;}
+.vp-card-head .vp-der{margin-left:auto;}
+.vp-card .ft-barra{padding:6px 16px 0;}
+.vp-card .table-scroll{border:none; border-radius:0;}
+.vp-card table td{font-family:var(--sans);}
+.vp-card table td.num{font-family:var(--mono); text-align:right; white-space:nowrap;}
+.vp-card .table-scroll thead th{background:#f6f8fa; padding:10px 10px;}
+.vp-card .table-scroll tbody td{padding:9px 10px; font-size:12.5px;}
+.vp-card .table-scroll tbody tr:hover td{background:#fafbfc;}
+.vp-card tr.fila-total td{background:var(--panel-2); font-weight:700;}
+.pill{display:inline-flex; align-items:center; gap:5px; padding:3px 9px; border-radius:999px; font-size:11px; font-weight:600; white-space:nowrap; line-height:1.4;}
+.pill.rojo{background:#fbe9e8; color:#b3362d;}
+.pill.verde{background:#e6f7ef; color:#16794f;}
+.pill.azul{background:#e8f1fa; color:#22659f;}
+.pill.naranja{background:#fdf0e6; color:#b65a1d;}
+.pill.morado{background:#f1ebfa; color:#6a43a8;}
+.pill.gris{background:var(--panel-2); color:var(--muted);}
+.pill.ambar{background:#fbf3df; color:#946512;}
+.vp-op{font-family:var(--mono); font-weight:600;}
+.vp-sku{font-family:var(--mono); font-size:11.5px; color:var(--muted);}
+.vp-cambio{display:inline-flex; align-items:center; gap:6px; font-family:var(--mono); white-space:nowrap;}
+.vp-cambio .antes{color:var(--muted); text-decoration:line-through;}
+.vp-cambio .flecha{color:var(--muted);}
+.vp-cambio .despues{font-weight:600;}
+.vp-mini{display:flex; align-items:center; gap:8px; justify-content:flex-end;}
+.vp-mini .vp-mini-barra{width:70px; height:6px; border-radius:4px; background:var(--panel-2); overflow:hidden;}
+.vp-mini .vp-mini-barra span{display:block; height:100%; background:var(--bad); border-radius:4px;}
+.vp-fecha-dia{font-weight:600;}
+.vp-fecha-dia small{display:block; font-size:10.5px; color:var(--muted); font-weight:500; text-transform:capitalize;}
+.vp-vacio{text-align:center; color:var(--muted); padding:28px 16px !important; font-family:var(--sans) !important;}
 .pct{font-weight:600;}
 .pct.alert{color:var(--bad);}
 .pct.ahorro{color:var(--good); font-weight:600;}
@@ -1366,12 +1428,17 @@ select.razon.empty{border-color:var(--warn); background:#fbf0dd;}
 
 <div id="tab-cambios" class="hidden">
   <main>
-    <div class="section-title">🔔 Cambios en OPs</div>
-    <div class="field-hint" style="margin-bottom:16px;">Cambios que se detectan en Business Central al actualizar (cada 15 min): fecha de vencimiento, cantidad estándar de un material, materiales agregados o quitados y cantidad de muebles de la OP. Para sus cálculos la app sigue usando la fecha original de cada OP.</div>
-    <div class="toolbar" style="margin-bottom:10px; gap:10px; flex-wrap:wrap; align-items:flex-end;">
-      <div class="field" style="margin-bottom:0;"><label>Desde</label><input type="date" id="cambiosDesde"></div>
-      <div class="field" style="margin-bottom:0;"><label>Hasta</label><input type="date" id="cambiosHasta"></div>
-      <div class="field" style="margin-bottom:0;"><label>Tipo</label>
+    <div class="vp-head">
+      <div class="vp-icono" style="background:#e8f1fa;">🔔</div>
+      <div>
+        <h2>Cambios en OPs</h2>
+        <p>Cambios que se detectan en Business Central al actualizar (cada 15 min): fecha de vencimiento, cantidad estándar de un material, materiales agregados o quitados y cantidad de muebles de la OP. Para sus cálculos la app sigue usando la fecha original de cada OP.</p>
+      </div>
+    </div>
+    <div class="vp-filtros">
+      <div class="vp-campo"><label>Desde</label><input type="date" id="cambiosDesde"></div>
+      <div class="vp-campo"><label>Hasta</label><input type="date" id="cambiosHasta"></div>
+      <div class="vp-campo"><label>Tipo</label>
         <select id="cambiosTipo">
           <option value="">Todos</option>
           <option value="fecha">Fecha de vencimiento</option>
@@ -1381,54 +1448,68 @@ select.razon.empty{border-color:var(--warn); background:#fbf0dd;}
           <option value="cantidadOP">Cantidad de la OP</option>
           <option value="opNoEncontrada">OP ya no existe en BC (¿cancelada?)</option>
         </select></div>
-      <input type="text" id="cambiosBuscar" placeholder="Buscar OP, material o modelo..." style="flex:1; min-width:200px;">
-      <button class="btn small" id="btnExportarCambiosOP">Exportar Excel</button>
+      <div class="vp-campo vp-buscar"><label>Buscar</label><input type="text" id="cambiosBuscar" placeholder="OP, material o modelo..."></div>
+      <button class="btn" id="btnExportarCambiosOP" style="min-height:36px;">⬇ Exportar Excel</button>
     </div>
-    <div class="field-hint" id="cambiosResumen" style="margin-bottom:10px;"></div>
-    <div class="table-scroll" style="height:auto; max-height:70vh;">
-      <table>
-        <thead><tr><th>Fecha y hora</th><th>OP</th><th>Modelo</th><th>Tipo de cambio</th><th>Material</th><th>Descripción</th><th style="text-align:right;">Antes</th><th style="text-align:right;">Después</th><th style="text-align:right;">Diferencia</th></tr></thead>
-        <tbody id="cambiosTbody"></tbody>
-      </table>
+    <div class="vp-kpis" id="cambiosKpis"></div>
+    <div class="vp-card">
+      <div class="vp-card-head"><h3>Historial de cambios</h3><span class="vp-cuenta" id="cambiosResumen"></span></div>
+      <div class="table-scroll" style="height:auto; max-height:70vh;">
+        <table>
+          <thead><tr><th>Fecha y hora</th><th>OP</th><th>Modelo</th><th>Tipo de cambio</th><th>Material</th><th>Descripción</th><th style="text-align:right;">Antes</th><th style="text-align:right;">Después</th><th style="text-align:right;">Diferencia</th></tr></thead>
+          <tbody id="cambiosTbody"></tbody>
+        </table>
+      </div>
     </div>
   </main>
 </div>
 
 <div id="tab-consumoCero" class="hidden">
   <main>
-    <div class="section-title">⭕ Materiales con Consumo en 0</div>
-    <div class="field-hint" style="margin-bottom:16px;">Todos los programas del periodo: cuántos y cuáles materiales tienen estándar pero se quedaron con consumo real en 0. Se calcula con los datos actuales, así que si después se registra el consumo, el material sale de la lista.</div>
-    <div class="toolbar" style="margin-bottom:10px; gap:10px; flex-wrap:wrap; align-items:flex-end;">
-      <div class="field" style="margin-bottom:0;"><label>Desde</label><input type="date" id="ceroDesde"></div>
-      <div class="field" style="margin-bottom:0;"><label>Hasta</label><input type="date" id="ceroHasta"></div>
-      <div class="field" style="margin-bottom:0;"><label>Responsable</label>
+    <div class="vp-head">
+      <div class="vp-icono" style="background:#fbe9e8;">⭕</div>
+      <div>
+        <h2>Materiales con Consumo en 0</h2>
+        <p>Todos los programas del periodo: cuántos y cuáles materiales tienen estándar pero se quedaron con consumo real en 0. Se calcula con los datos actuales, así que si después se registra el consumo, el material sale de la lista.</p>
+      </div>
+    </div>
+    <div class="vp-filtros">
+      <div class="vp-campo"><label>Desde</label><input type="date" id="ceroDesde"></div>
+      <div class="vp-campo"><label>Hasta</label><input type="date" id="ceroHasta"></div>
+      <div class="vp-campo"><label>Responsable</label>
         <select id="ceroResponsable"><option value="">Todos</option><option value="Stephany">Materiales Stephany</option><option value="Ismael">Materiales Ismael</option></select></div>
-      <div class="field" style="margin-bottom:0;"><label>Situación</label>
+      <div class="vp-campo"><label>Situación</label>
         <select id="ceroSituacion"><option value="">Todas</option><option value="Pendiente">Pendiente de justificar</option><option value="Justificado">Justificado</option><option value="En producción">Aún en producción</option></select></div>
-      <input type="text" id="ceroBuscar" placeholder="Buscar OP, material, modelo o centro..." style="flex:1; min-width:200px;">
-      <button class="btn small" id="btnExportarConsumoCero">Exportar Excel</button>
+      <div class="vp-campo vp-buscar"><label>Buscar</label><input type="text" id="ceroBuscar" placeholder="OP, material, modelo o centro..."></div>
+      <button class="btn" id="btnExportarConsumoCero" style="min-height:36px;">⬇ Exportar Excel</button>
     </div>
-    <div class="field-hint" id="ceroResumen" style="margin-bottom:10px;"></div>
-    <div class="section-title" style="font-size:15px;">Por programa</div>
-    <div class="table-scroll" style="height:auto; max-height:40vh; margin-bottom:18px;">
-      <table>
-        <thead><tr><th>Programa</th><th style="text-align:right;">OPs</th><th style="text-align:right;">Materiales del programa</th><th style="text-align:right;">Con consumo en 0</th><th style="text-align:right;">%</th><th style="text-align:right;">OPs con algún 0</th><th style="text-align:right;">$ Estándar MP en 0</th><th style="text-align:right;">Stephany</th><th style="text-align:right;">Ismael</th></tr></thead>
-        <tbody id="ceroTbodyProgramas"></tbody>
-      </table>
+    <div class="vp-kpis" id="ceroKpis"></div>
+    <div class="vp-card">
+      <div class="vp-card-head"><h3>📅 Por programa</h3><span class="vp-cuenta" id="ceroResumen"></span></div>
+      <div class="table-scroll" style="height:auto; max-height:45vh;">
+        <table>
+          <thead><tr><th>Programa</th><th style="text-align:right;">OPs</th><th style="text-align:right;">Materiales del programa</th><th style="text-align:right;">Con consumo en 0</th><th style="text-align:right;">%</th><th style="text-align:right;">OPs con algún 0</th><th style="text-align:right;">$ Estándar MP en 0</th><th style="text-align:right;">Stephany</th><th style="text-align:right;">Ismael</th></tr></thead>
+          <tbody id="ceroTbodyProgramas"></tbody>
+        </table>
+      </div>
     </div>
-    <div class="section-title" style="font-size:15px;">Por material (los que más se repiten)</div>
-    <div class="table-scroll" style="height:auto; max-height:40vh; margin-bottom:18px;">
-      <table>
-        <thead><tr><th>Material</th><th>Descripción</th><th>Responsable</th><th style="text-align:right;">Veces en 0</th><th style="text-align:right;">Programas</th><th style="text-align:right;">Cant. Estándar</th><th style="text-align:right;">$ Estándar MP</th></tr></thead>
-        <tbody id="ceroTbodyMateriales"></tbody>
-      </table>
+    <div class="vp-card">
+      <div class="vp-card-head"><h3>📦 Por material</h3><span class="vp-cuenta" id="ceroCuentaMateriales"></span><span class="vp-der field-hint" style="margin:0;">Los que más veces se van en 0 primero</span></div>
+      <div class="table-scroll" style="height:auto; max-height:45vh;">
+        <table>
+          <thead><tr><th>Material</th><th>Descripción</th><th>Responsable</th><th style="text-align:right;">Veces en 0</th><th style="text-align:right;">Programas</th><th style="text-align:right;">Cant. Estándar</th><th style="text-align:right;">$ Estándar MP</th></tr></thead>
+          <tbody id="ceroTbodyMateriales"></tbody>
+        </table>
+      </div>
     </div>
-    <div class="section-title" style="font-size:15px;">Detalle</div>
-    <div class="table-scroll" style="height:auto; max-height:70vh;">
-      <table>
-        <thead><tr><th>Programa</th><th>OP</th><th>Modelo</th><th>Avance OP</th><th>Material</th><th>Descripción</th><th>Responsable</th><th>Centro de Trabajo</th><th style="text-align:right;">Cant. Estándar</th><th style="text-align:right;">$ Estándar MP</th><th>Situación</th><th>Razón</th></tr></thead>
-        <tbody id="ceroTbodyDetalle"></tbody>
-      </table>
+    <div class="vp-card">
+      <div class="vp-card-head"><h3>🔎 Detalle</h3><span class="vp-cuenta" id="ceroCuentaDetalle"></span></div>
+      <div class="table-scroll" style="height:auto; max-height:70vh;">
+        <table>
+          <thead><tr><th>Programa</th><th>OP</th><th>Modelo</th><th>Avance OP</th><th>Material</th><th>Descripción</th><th>Responsable</th><th>Centro de Trabajo</th><th style="text-align:right;">Cant. Estándar</th><th style="text-align:right;">$ Estándar MP</th><th>Situación</th><th>Razón</th></tr></thead>
+          <tbody id="ceroTbodyDetalle"></tbody>
+        </table>
+      </div>
     </div>
   </main>
 </div>
@@ -3203,6 +3284,7 @@ function cambiosOPFiltrados(){
 }
 
 function diferenciaCambioOP(c){
+  if(c.tipo === 'opNoEncontrada') return '';
   if(c.tipo === 'fecha'){
     if(!c.antes || !c.despues) return '';
     const dias = Math.round((new Date(c.despues + 'T12:00:00') - new Date(c.antes + 'T12:00:00')) / 86400000);
@@ -3218,30 +3300,61 @@ function valorCambioOP(c, v){
   return Number(v).toLocaleString('es-MX', {maximumFractionDigits: 3});
 }
 
+const ESTILO_CAMBIO_OP = {
+  fecha: {icono:'📅', pill:'naranja', color:'#e07b39'},
+  cantidadEstandar: {icono:'⚖️', pill:'azul', color:'#2f80c9'},
+  materialAgregado: {icono:'➕', pill:'verde', color:'#1e9e6a'},
+  materialQuitado: {icono:'➖', pill:'rojo', color:'#d1453b'},
+  cantidadOP: {icono:'🔢', pill:'morado', color:'#7b52c1'},
+  opNoEncontrada: {icono:'❓', pill:'ambar', color:'#c98a1a'}
+};
+// Valor ordenable de una fecha/hora ISO o 'YYYY-MM-DD' (para el ordenar de las columnas)
+function ordenFechaAttr(v){ return v ? ` data-orden="${escHTMLTransf(String(v))}"` : ''; }
+function pillDiferenciaCambio(c){
+  const txt = diferenciaCambioOP(c);
+  if(!txt) return '<span class="pill gris">—</span>';
+  const pill = txt.startsWith('+') ? 'naranja' : txt.startsWith('-') ? 'azul' : 'gris';
+  return `<span class="pill ${pill}">${escHTMLTransf(txt)}</span>`;
+}
 function renderCambiosOP(){
   const lista = cambiosOPFiltrados();
-  const conteo = {};
-  lista.forEach(c => { conteo[c.tipo] = (conteo[c.tipo] || 0) + 1; });
+  // Tarjetas: cuentan con el buscador pero sin el filtro de tipo, para poder brincar entre tipos.
+  const tipoSel = document.getElementById('cambiosTipo').value;
+  const q = quitarAcentos(document.getElementById('cambiosBuscar').value.trim().toUpperCase());
+  const base = CAMBIOS_OP.filter(c => !q || quitarAcentos([c.op, c.sku, c.modelo, c.descripcion].join(' ').toUpperCase()).includes(q));
+  const conteo = {}, opsTipo = {};
+  base.forEach(c => { conteo[c.tipo] = (conteo[c.tipo] || 0) + 1; (opsTipo[c.tipo] = opsTipo[c.tipo] || new Set()).add(c.op); });
+  const kpi = (tipo, label, icono, color, n, sub) => `<div class="vp-kpi clic ${tipoSel === tipo ? 'sel' : ''}" style="--kpi-color:${color};" onclick="seleccionarTipoCambioOP('${tipo}')">
+      <div class="vp-kpi-label">${icono} ${label}</div><div class="vp-kpi-valor">${n}</div><div class="vp-kpi-sub">${sub}</div></div>`;
+  document.getElementById('cambiosKpis').innerHTML =
+    kpi('', 'Todos los cambios', '📋', '#1c2733', base.length, `en ${new Set(base.map(c => c.op)).size} OP(s)`) +
+    Object.keys(TIPOS_CAMBIO_OP).map(t => kpi(t, TIPOS_CAMBIO_OP[t], ESTILO_CAMBIO_OP[t].icono, ESTILO_CAMBIO_OP[t].color, conteo[t] || 0, `${(opsTipo[t] || new Set()).size} OP(s)`)).join('');
   const ops = new Set(lista.map(c => c.op));
-  document.getElementById('cambiosResumen').textContent = lista.length
-    ? `${lista.length} cambio(s) en ${ops.size} OP(s): ` + Object.keys(TIPOS_CAMBIO_OP).filter(t => conteo[t]).map(t => `${TIPOS_CAMBIO_OP[t]} ${conteo[t]}`).join(' · ')
-    : '';
+  document.getElementById('cambiosResumen').textContent = `${lista.length} cambio(s) · ${ops.size} OP(s)`;
   const tbody = document.getElementById('cambiosTbody');
   if(!lista.length){
-    tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; color:var(--muted); padding:16px;">No hay cambios registrados en este periodo.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" class="vp-vacio">No hay cambios registrados en este periodo.</td></tr>';
     return;
   }
-  tbody.innerHTML = lista.map(c => `<tr>
-    <td style="white-space:nowrap;">${escHTMLTransf(fmtFechaHoraBC(c.fechaHora))}</td>
-    <td style="white-space:nowrap;"><strong>${escHTMLTransf(c.op || '')}</strong></td>
+  tbody.innerHTML = lista.map(c => {
+    const est = ESTILO_CAMBIO_OP[c.tipo] || {icono:'•', pill:'gris'};
+    return `<tr>
+    <td style="white-space:nowrap; color:var(--muted);"${ordenFechaAttr(c.fechaHora)}>${escHTMLTransf(fmtFechaHoraBC(c.fechaHora))}</td>
+    <td style="white-space:nowrap;"><span class="vp-op">${escHTMLTransf(c.op || '')}</span></td>
     <td>${escHTMLTransf(c.modelo || '')}</td>
-    <td style="white-space:nowrap;">${escHTMLTransf(TIPOS_CAMBIO_OP[c.tipo] || c.tipo)}</td>
-    <td>${escHTMLTransf(c.sku || '')}</td>
+    <td><span class="pill ${est.pill}">${est.icono} ${escHTMLTransf(TIPOS_CAMBIO_OP[c.tipo] || c.tipo)}</span></td>
+    <td><span class="vp-sku">${escHTMLTransf(c.sku || '')}</span></td>
     <td>${escHTMLTransf(c.descripcion || '')}</td>
-    <td style="text-align:right; white-space:nowrap;">${escHTMLTransf(valorCambioOP(c, c.antes))}</td>
-    <td style="text-align:right; white-space:nowrap;">${escHTMLTransf(valorCambioOP(c, c.despues))}</td>
-    <td style="text-align:right; white-space:nowrap;">${escHTMLTransf(diferenciaCambioOP(c))}</td>
-  </tr>`).join('');
+    <td class="num" style="color:var(--muted);">${escHTMLTransf(valorCambioOP(c, c.antes))}</td>
+    <td class="num" style="font-weight:600;">${escHTMLTransf(valorCambioOP(c, c.despues))}</td>
+    <td class="num">${pillDiferenciaCambio(c)}</td>
+  </tr>`;
+  }).join('');
+}
+function seleccionarTipoCambioOP(tipo){
+  const sel = document.getElementById('cambiosTipo');
+  sel.value = sel.value === tipo ? '' : tipo;
+  renderCambiosOP();
 }
 
 document.getElementById('cambiosDesde').addEventListener('change', cargarCambiosOP);
@@ -3308,9 +3421,9 @@ async function cargarConsumoCero(){
   renderConsumoCero();
 }
 
-function consumoCeroFiltrado(){
+function consumoCeroFiltrado(ignorarSituacion){
   const resp = document.getElementById('ceroResponsable').value;
-  const sit = document.getElementById('ceroSituacion').value;
+  const sit = ignorarSituacion ? '' : document.getElementById('ceroSituacion').value;
   const q = quitarAcentos(document.getElementById('ceroBuscar').value.trim().toUpperCase());
   return CONSUMO_CERO.lineas.filter(l => {
     if(resp && l.responsable !== resp) return false;
@@ -3338,73 +3451,100 @@ function renderConsumoCero(){
   const progs = CONSUMO_CERO.programas;
   const totMat = progs.reduce((s, p) => s + p.materiales, 0);
   const totUSD = lista.reduce((s, l) => s + l.estandarUSD, 0);
+  // Las tarjetas de situación cuentan sin el filtro de situación, para poder brincar entre ellas.
   const sit = {};
-  lista.forEach(l => { sit[l.situacion] = (sit[l.situacion] || 0) + 1; });
-  document.getElementById('ceroResumen').textContent = progs.length
-    ? `${progs.length} programa(s) · ${lista.length} material(es) con consumo en 0 en ${new Set(lista.map(l => l.noOP)).size} OP(s) · ${fmtMoney(totUSD)} de $ Estándar MP` + (lista.length ? ' · ' + ['Pendiente','Justificado','En producción'].filter(s => sit[s]).map(s => `${s} ${sit[s]}`).join(' · ') : '')
-    : '';
-  const vacio = (n, txt) => `<tr><td colspan="${n}" style="text-align:center; color:var(--muted); padding:16px;">${txt}</td></tr>`;
+  const baseSit = consumoCeroFiltrado(true);
+  baseSit.forEach(l => { sit[l.situacion] = (sit[l.situacion] || 0) + 1; });
+  const opsAfectadas = new Set(lista.map(l => l.fechaPrograma + '|' + l.noOP)).size;
+  const nSt = lista.filter(l => l.responsable === 'Stephany').length, nIs = lista.length - nSt;
+  const usdSt = lista.filter(l => l.responsable === 'Stephany').reduce((s, l) => s + l.estandarUSD, 0);
+  document.getElementById('ceroResumen').textContent = `${progs.length} programa(s)`;
+  document.getElementById('ceroCuentaMateriales').textContent = `${materiales.length} material(es)`;
+  document.getElementById('ceroCuentaDetalle').textContent = `${lista.length} línea(s)`;
+  const pctTot = totMat ? lista.length / totMat * 100 : 0;
+  const pctSt = lista.length ? nSt / lista.length * 100 : 0;
+  const sitSel = document.getElementById('ceroSituacion').value;
+  const kpiSit = (s, label, color) => `<div class="vp-kpi clic ${sitSel === s ? 'sel' : ''}" style="--kpi-color:${color};" onclick="seleccionarSituacionCero('${s}')">
+      <div class="vp-kpi-label">${label}</div><div class="vp-kpi-valor">${sit[s] || 0}</div><div class="vp-kpi-sub">${baseSit.length ? Math.round((sit[s] || 0) / baseSit.length * 100) : 0}% de las líneas en 0</div></div>`;
+  document.getElementById('ceroKpis').innerHTML = `
+    <div class="vp-kpi" style="--kpi-color:#d1453b;"><div class="vp-kpi-label">⭕ Materiales en 0</div><div class="vp-kpi-valor">${lista.length}</div><div class="vp-kpi-sub">${pctTot.toFixed(1)}% de ${totMat} materiales programados</div></div>
+    <div class="vp-kpi" style="--kpi-color:#1c2733;"><div class="vp-kpi-label">🧾 OPs afectadas</div><div class="vp-kpi-valor">${opsAfectadas}</div><div class="vp-kpi-sub">en ${progs.length} programa(s)</div></div>
+    <div class="vp-kpi" style="--kpi-color:#e07b39;"><div class="vp-kpi-label">💲 $ Estándar MP en 0</div><div class="vp-kpi-valor">${fmtMoney(totUSD)}</div><div class="vp-kpi-sub">material que no se registró</div></div>
+    <div class="vp-kpi" style="--kpi-color:#2f80c9;"><div class="vp-kpi-label">👥 Stephany · Ismael</div><div class="vp-kpi-valor">${nSt} <span style="color:var(--muted); font-weight:500;">·</span> ${nIs}</div>
+      <div class="vp-barra-resp"><span style="width:${pctSt}%; background:#b65a1d;"></span><span style="width:${100 - pctSt}%; background:#2f80c9;"></span></div>
+      <div class="vp-kpi-sub" style="margin-top:6px;">${fmtMoney(usdSt)} · ${fmtMoney(totUSD - usdSt)}</div></div>
+    ${kpiSit('Pendiente', '⚠️ Pendientes de justificar', '#d1453b')}
+    ${kpiSit('Justificado', '✅ Justificados', '#1e9e6a')}
+    ${kpiSit('En producción', '⏳ Aún en producción', '#c98a1a')}`;
+  const vacio = (n, txt) => `<tr><td colspan="${n}" class="vp-vacio">${txt}</td></tr>`;
   const num = n => n.toLocaleString('es-MX', {maximumFractionDigits: 3});
+  const pillResp = r => `<span class="pill ${r === 'Stephany' ? 'naranja' : 'azul'}">${r === 'Stephany' ? '🪵' : '🔩'} ${r}</span>`;
+  const pillSit = s => `<span class="pill ${s === 'Pendiente' ? 'rojo' : s === 'Justificado' ? 'verde' : 'ambar'}">${s === 'Pendiente' ? '⚠️' : s === 'Justificado' ? '✅' : '⏳'} ${s}</span>`;
 
   const tbP = document.getElementById('ceroTbodyProgramas');
   if(!progs.length){ tbP.innerHTML = vacio(9, 'No hay programas en este periodo.'); }
   else {
+    const maxPct = Math.max(1, ...progs.map(p => { const d = porDia[p.fecha]; return d && p.materiales ? d.n / p.materiales * 100 : 0; }));
     const filas = progs.map(p => {
       const d = porDia[p.fecha] || {n: 0, usd: 0, ops: new Set(), Stephany: 0, Ismael: 0};
       const pct = p.materiales ? d.n / p.materiales * 100 : 0;
       return `<tr>
-        <td style="white-space:nowrap;">${fmtProgramaCero(p.fecha)}</td>
-        <td style="text-align:right;">${p.ops}</td>
-        <td style="text-align:right;">${p.materiales}</td>
-        <td style="text-align:right; font-weight:600; ${d.n ? 'color:var(--bad);' : ''}">${d.n}</td>
-        <td style="text-align:right;">${pct.toFixed(1)}%</td>
-        <td style="text-align:right;">${d.ops.size}</td>
-        <td style="text-align:right;">${fmtMoney(d.usd)}</td>
-        <td style="text-align:right;">${d.Stephany}</td>
-        <td style="text-align:right;">${d.Ismael}</td>
+        <td style="white-space:nowrap;"${ordenFechaAttr(p.fecha)}><span class="vp-fecha-dia">${fmtProgramaCero(p.fecha)}</span></td>
+        <td class="num">${p.ops}</td>
+        <td class="num">${p.materiales}</td>
+        <td class="num" style="font-weight:700; ${d.n ? 'color:var(--bad);' : 'color:var(--muted);'}">${d.n}</td>
+        <td class="num"><div class="vp-mini"><div class="vp-mini-barra"><span style="width:${Math.min(100, pct / maxPct * 100)}%;"></span></div>${pct.toFixed(1)}%</div></td>
+        <td class="num">${d.ops.size}</td>
+        <td class="num">${fmtMoney(d.usd)}</td>
+        <td class="num">${d.Stephany}</td>
+        <td class="num">${d.Ismael}</td>
       </tr>`;
     }).join('');
-    const tSt = lista.filter(l => l.responsable === 'Stephany').length;
-    tbP.innerHTML = filas + `<tr class="fila-total" style="font-weight:700; border-top:2px solid var(--line);">
+    tbP.innerHTML = filas + `<tr class="fila-total">
       <td>Total</td>
-      <td style="text-align:right;">${progs.reduce((s, p) => s + p.ops, 0)}</td>
-      <td style="text-align:right;">${totMat}</td>
-      <td style="text-align:right;">${lista.length}</td>
-      <td style="text-align:right;">${totMat ? (lista.length / totMat * 100).toFixed(1) : '0.0'}%</td>
-      <td style="text-align:right;">${new Set(lista.map(l => l.fechaPrograma + '|' + l.noOP)).size}</td>
-      <td style="text-align:right;">${fmtMoney(totUSD)}</td>
-      <td style="text-align:right;">${tSt}</td>
-      <td style="text-align:right;">${lista.length - tSt}</td>
+      <td class="num">${progs.reduce((s, p) => s + p.ops, 0)}</td>
+      <td class="num">${totMat}</td>
+      <td class="num">${lista.length}</td>
+      <td class="num">${pctTot.toFixed(1)}%</td>
+      <td class="num">${opsAfectadas}</td>
+      <td class="num">${fmtMoney(totUSD)}</td>
+      <td class="num">${nSt}</td>
+      <td class="num">${nIs}</td>
     </tr>`;
   }
 
   const tbM = document.getElementById('ceroTbodyMateriales');
   tbM.innerHTML = materiales.length ? materiales.map(m => `<tr>
-    <td style="white-space:nowrap;">${escHTMLTransf(m.sku)}</td>
+    <td style="white-space:nowrap;"><span class="vp-sku">${escHTMLTransf(m.sku)}</span></td>
     <td>${escHTMLTransf(m.descripcion || '')}</td>
-    <td>${m.responsable}</td>
-    <td style="text-align:right; font-weight:600;">${m.n}</td>
-    <td style="text-align:right;">${m.dias.size}</td>
-    <td style="text-align:right;">${num(m.cant)}</td>
-    <td style="text-align:right;">${fmtMoney(m.usd)}</td>
-  </tr>`).join('') : vacio(7, 'Ningún material con consumo en 0.');
+    <td>${pillResp(m.responsable)}</td>
+    <td class="num"><span class="pill rojo">${m.n}</span></td>
+    <td class="num">${m.dias.size}</td>
+    <td class="num">${num(m.cant)}</td>
+    <td class="num">${fmtMoney(m.usd)}</td>
+  </tr>`).join('') : vacio(7, 'Ningún material con consumo en 0. 🎉');
 
   const tbD = document.getElementById('ceroTbodyDetalle');
   const det = [...lista].sort((a, b) => a.fechaPrograma < b.fechaPrograma ? 1 : a.fechaPrograma > b.fechaPrograma ? -1 : String(a.noOP).localeCompare(String(b.noOP)));
   tbD.innerHTML = det.length ? det.map(l => `<tr>
-    <td style="white-space:nowrap;">${fmtProgramaCero(l.fechaPrograma)}</td>
-    <td style="white-space:nowrap;"><strong>${escHTMLTransf(l.noOP)}</strong></td>
+    <td style="white-space:nowrap;"${ordenFechaAttr(l.fechaPrograma)}>${fmtProgramaCero(l.fechaPrograma)}</td>
+    <td style="white-space:nowrap;"><span class="vp-op">${escHTMLTransf(l.noOP)}</span></td>
     <td>${escHTMLTransf(l.modelo || '')}</td>
-    <td style="white-space:nowrap;">${escHTMLTransf(avanceOPTexto(l.noOP))}</td>
-    <td style="white-space:nowrap;">${escHTMLTransf(l.noComponente)}</td>
+    <td style="white-space:nowrap;"><span class="pill gris">${escHTMLTransf(avanceOPTexto(l.noOP))}</span></td>
+    <td style="white-space:nowrap;"><span class="vp-sku">${escHTMLTransf(l.noComponente)}</span></td>
     <td>${escHTMLTransf(l.descripcion || '')}</td>
-    <td>${l.responsable}</td>
+    <td>${pillResp(l.responsable)}</td>
     <td>${escHTMLTransf(l.ruta || '—')}</td>
-    <td style="text-align:right;">${num(l.cantidadEstandar)}</td>
-    <td style="text-align:right;">${fmtMoney(l.estandarUSD)}</td>
-    <td style="white-space:nowrap; ${l.situacion === 'Pendiente' ? 'color:var(--bad); font-weight:600;' : ''}">${l.situacion}</td>
-    <td>${escHTMLTransf(l.razon || '')}</td>
-  </tr>`).join('') : vacio(12, 'Ningún material con consumo en 0.');
+    <td class="num">${num(l.cantidadEstandar)}</td>
+    <td class="num">${fmtMoney(l.estandarUSD)}</td>
+    <td>${pillSit(l.situacion)}</td>
+    <td style="color:var(--muted);">${escHTMLTransf(l.razon || '')}</td>
+  </tr>`).join('') : vacio(12, 'Ningún material con consumo en 0. 🎉');
+}
+function seleccionarSituacionCero(s){
+  const sel = document.getElementById('ceroSituacion');
+  sel.value = sel.value === s ? '' : s;
+  renderConsumoCero();
 }
 
 document.getElementById('ceroDesde').addEventListener('change', cargarConsumoCero);
@@ -7787,11 +7927,53 @@ function ftPasa(tr, est, excepto){
   }
   return true;
 }
-function ftNumero(v){ const n = parseFloat(String(v).replace(/[$,%\s]/g, '')); return /^[-$\d.,%\s]+$/.test(String(v)) && !isNaN(n) ? n : null; }
+function ftNumero(v){
+  const s = String(v);
+  if(/^\d{4}-\d{2}-\d{2}/.test(s)) return null; // fechas ISO se comparan como texto
+  const n = parseFloat(s.replace(/[$,%\s]/g, ''));
+  return /^[-+$\d.,%\s]+$/.test(s) && !isNaN(n) ? n : null;
+}
 function ftComparar(a, b){
   const x = ftNumero(a), y = ftNumero(b);
-  if(x !== null && y !== null) return x - y;
-  return a.localeCompare(b, 'es', {numeric: true});
+  if(x !== null && y !== null && x !== y) return x - y;
+  return String(a).localeCompare(String(b), 'es', {numeric: true});
+}
+// Valor para ORDENAR: data-orden de la celda si existe; fechas dd/mm/aaaa se pasan a aaaa-mm-dd.
+function ftValorOrden(tr, col){
+  const c = ftCeldaEn(tr, col);
+  if(c && c.dataset.orden != null) return c.dataset.orden;
+  const v = ftTextoCelda(c);
+  const m = v.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if(m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` + v.slice(m.index + m[0].length);
+  return v;
+}
+const ORDEN_TABLA = {};   // claveTabla -> {col, dir: 1|-1, encabezado}
+// Ordena las filas de cada tbody. Las filas fijas (totales, agrupadores, "sin datos") se quedan
+// en su lugar y se ordena cada tramo entre ellas. Solo mueve filas si el orden cambia.
+function ftOrdenar(t){
+  const o = ORDEN_TABLA[ftClave(t)];
+  if(!o) return;
+  for(const tb of t.tBodies){
+    const filas = [...tb.rows];
+    if(filas.length < 2) continue;
+    const nuevo = [];
+    let tramo = [];
+    const vaciar = () => {
+      const vals = tramo.map(tr => ({tr, v: ftValorOrden(tr, o.col)}));
+      vals.sort((a, b) => {
+        const va = a.v === '' ? null : a.v, vb = b.v === '' ? null : b.v;
+        if(va === null || vb === null) return (va === null) - (vb === null); // vacías al final
+        return ftComparar(va, vb) * o.dir;
+      });
+      nuevo.push(...vals.map(x => x.tr)); tramo = [];
+    };
+    filas.forEach(tr => { if(ftFilaFija(tr)){ vaciar(); nuevo.push(tr); } else tramo.push(tr); });
+    vaciar();
+    if(nuevo.every((tr, i) => tr === filas[i])) continue;
+    const frag = document.createDocumentFragment();
+    nuevo.forEach(tr => frag.appendChild(tr));
+    tb.appendChild(frag);
+  }
 }
 function ftEncabezados(t){
   const filaH = t.tHead && t.tHead.rows[t.tHead.rows.length - 1];
@@ -7817,13 +7999,19 @@ function ftPreparar(t){
       btn = document.createElement('span');
       btn.className = 'ft-btn';
       btn.textContent = '▾';
-      btn.title = 'Filtrar esta columna';
+      btn.title = 'Ordenar y filtrar esta columna';
       btn.addEventListener('click', e => { e.stopPropagation(); e.preventDefault(); ftAbrir(t, col, btn); });
       th.appendChild(btn);
     }
-    // Si la tabla cambió de columnas, el filtro de esa posición ya no aplica.
+    // Si la tabla cambió de columnas, el filtro/orden de esa posición ya no aplica.
     if(est && est[col] && est[col].encabezado !== texto) delete est[col];
+    const o = ORDEN_TABLA[clave];
+    if(o && o.col === col && o.encabezado !== texto) delete ORDEN_TABLA[clave];
+    const ord = ORDEN_TABLA[clave] && ORDEN_TABLA[clave].col === col ? ORDEN_TABLA[clave].dir : 0;
+    const txt = ord === 1 ? '▲' : ord === -1 ? '▼' : '▾';
+    if(btn.textContent !== txt) btn.textContent = txt;
     btn.classList.toggle('activo', !!(est && est[col]));
+    btn.classList.toggle('ordenado', !!ord);
   });
   if(est && !Object.keys(est).length) delete FILTROS_TABLA[clave];
 }
@@ -7890,7 +8078,18 @@ function ftAbrir(t, col, btn){
   const pop = document.createElement('div');
   pop.className = 'ft-pop';
   pop._btn = btn;
-  pop.innerHTML = `<input type="text" class="ft-buscar" placeholder="Buscar...">
+  // Texto de las opciones de orden según el tipo de dato de la columna.
+  const muestra = valores.filter(v => v !== '(Vacías)').slice(0, 30);
+  const esNum = muestra.length > 0 && muestra.every(v => ftNumero(v) !== null);
+  const esFecha = !esNum && muestra.length > 0 && muestra.every(v => /\d{1,2}\/\d{1,2}\/\d{4}|^\d{4}-\d{2}-\d{2}/.test(v));
+  const txtAsc = esNum ? 'De menor a mayor' : esFecha ? 'De la más antigua a la más reciente' : 'De la A a la Z';
+  const txtDesc = esNum ? 'De mayor a menor' : esFecha ? 'De la más reciente a la más antigua' : 'De la Z a la A';
+  const ordActual = ORDEN_TABLA[clave] && ORDEN_TABLA[clave].col === col ? ORDEN_TABLA[clave].dir : 0;
+  pop.innerHTML = `<div class="ft-orden">
+      <button class="ft-asc ${ordActual === 1 ? 'sel' : ''}">▲ ${txtAsc}</button>
+      <button class="ft-desc ${ordActual === -1 ? 'sel' : ''}">▼ ${txtDesc}</button>
+    </div>
+    <input type="text" class="ft-buscar" placeholder="Buscar...">
     <div class="ft-lista"></div>
     <div class="ft-acciones"><button class="ft-limpiar">Quitar filtro</button><button class="ft-ok">Aceptar</button></div>`;
   const lista = pop.querySelector('.ft-lista');
@@ -7912,6 +8111,16 @@ function ftAbrir(t, col, btn){
   }
   buscar.addEventListener('input', pintar);
   buscar.addEventListener('keydown', e => { if(e.key === 'Enter') pop.querySelector('.ft-ok').click(); });
+  const ordenar = dir => {
+    if(ordActual === dir) delete ORDEN_TABLA[clave]; // segundo clic en el mismo: quita el orden
+    else {
+      const th = ftEncabezados(t).find(x => x.col === col).th;
+      ORDEN_TABLA[clave] = {col, dir, encabezado: ftTextoEncabezado(th)};
+    }
+    ftCerrar(); ftPreparar(t); ftOrdenar(t); ftAplicar(t);
+  };
+  pop.querySelector('.ft-asc').addEventListener('click', () => ordenar(1));
+  pop.querySelector('.ft-desc').addEventListener('click', () => ordenar(-1));
   pop.querySelector('.ft-limpiar').addEventListener('click', () => {
     if(FILTROS_TABLA[clave]){ delete FILTROS_TABLA[clave][col]; if(!Object.keys(FILTROS_TABLA[clave]).length) delete FILTROS_TABLA[clave]; }
     ftCerrar(); ftPreparar(t); ftAplicar(t);
@@ -7944,13 +8153,22 @@ function ftEscanear(){
   document.querySelectorAll('table').forEach(t => {
     if(t.hasAttribute('data-sin-filtro') || t.closest('.ft-pop') || !t.tHead) return;
     ftPreparar(t);
+    ftOrdenar(t);
     ftAplicar(t);
   });
 }
+// Si la tabla tiene su propio orden (clic en el encabezado), ese manda: se quita el orden del menú ▾.
+document.addEventListener('click', e => {
+  const th = e.target.closest && e.target.closest('th');
+  if(!th || e.target.closest('.ft-btn')) return;
+  if(!(th.querySelector('.sort-arrow') || th.dataset.key || th.dataset.sort || th.onclick || th.hasAttribute('onclick'))) return;
+  const t = th.closest('table');
+  if(t && t.dataset.ftClave && ORDEN_TABLA[t.dataset.ftClave]){ delete ORDEN_TABLA[t.dataset.ftClave]; ftPreparar(t); }
+}, true);
 function ftEsNuestro(m){
   const enFt = n => n.nodeType === 1 && (n.classList.contains('ft-btn') || n.classList.contains('ft-barra') || n.classList.contains('ft-pop'));
   const tgt = m.target.nodeType === 1 ? m.target : m.target.parentElement;
-  if(tgt && tgt.closest && tgt.closest('.ft-barra, .ft-pop')) return true;
+  if(tgt && tgt.closest && tgt.closest('.ft-barra, .ft-pop, .ft-btn')) return true;
   const nodos = [...m.addedNodes, ...m.removedNodes];
   return nodos.length > 0 && nodos.every(enFt);
 }
