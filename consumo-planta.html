@@ -263,6 +263,7 @@ select.razon.empty{border-color:var(--warn); background:#fbf0dd;}
     <button class="sidebar-btn" id="sbMinuta" onclick="irAMinuta()">📝 Minuta (acuerdos del equipo)</button>
     <button class="sidebar-btn" id="sbBitacora" onclick="irABitacora()">📒 Bitácora</button>
     <button class="sidebar-btn" id="sbCambiosOP" onclick="irACambiosOP()">🔔 Cambios en OPs</button>
+    <button class="sidebar-btn" id="sbConsumoCero" onclick="irAConsumoCero()">⭕ Materiales con Consumo en 0</button>
     </div>
 
     <div class="sidebar-bottom">
@@ -893,6 +894,8 @@ select.razon.empty{border-color:var(--warn); background:#fbf0dd;}
           <button class="btn" id="btnFiltroAlCien" style="color:var(--good); border-color:var(--good);">✅ Solo OPs al 100% de producción</button>
           <button class="btn" id="btnFiltroRechazo" style="color:var(--bad); border-color:var(--bad);">⚠ Solo OPs con Rechazo de Calidad</button>
           <button class="btn" id="btnFiltroPendientesJustificar" style="color:var(--accent); border-color:var(--accent); font-weight:600;">🎯 Solo Pendientes de Justificar</button>
+          <button class="btn" id="btnFiltroStephany" data-resp="Stephany" title="Madera, melamina, MDF, chapacinta y empaque (cajas, cartón, esquineros, honeycomb, unicel, tarimas)">🪵 Materiales Stephany</button>
+          <button class="btn" id="btnFiltroIsmael" data-resp="Ismael" title="Todos los demás materiales">🔩 Materiales Ismael</button>
           <input type="text" id="buscarProgramaFase" placeholder="Buscar OP, SKU, modelo, descripción..." style="margin-left:auto; min-width:280px; background:var(--panel-2); border:1px solid var(--line); color:var(--text); padding:7px 12px; border-radius:6px; font-size:13px;">
         </div>
         <div class="toolbar" id="toolbarRazonLote" style="background:var(--panel-2); border-radius:8px; padding:10px 12px;">
@@ -1391,6 +1394,45 @@ select.razon.empty{border-color:var(--warn); background:#fbf0dd;}
   </main>
 </div>
 
+<div id="tab-consumoCero" class="hidden">
+  <main>
+    <div class="section-title">⭕ Materiales con Consumo en 0</div>
+    <div class="field-hint" style="margin-bottom:16px;">Todos los programas del periodo: cuántos y cuáles materiales tienen estándar pero se quedaron con consumo real en 0. Se calcula con los datos actuales, así que si después se registra el consumo, el material sale de la lista.</div>
+    <div class="toolbar" style="margin-bottom:10px; gap:10px; flex-wrap:wrap; align-items:flex-end;">
+      <div class="field" style="margin-bottom:0;"><label>Desde</label><input type="date" id="ceroDesde"></div>
+      <div class="field" style="margin-bottom:0;"><label>Hasta</label><input type="date" id="ceroHasta"></div>
+      <div class="field" style="margin-bottom:0;"><label>Responsable</label>
+        <select id="ceroResponsable"><option value="">Todos</option><option value="Stephany">Materiales Stephany</option><option value="Ismael">Materiales Ismael</option></select></div>
+      <div class="field" style="margin-bottom:0;"><label>Situación</label>
+        <select id="ceroSituacion"><option value="">Todas</option><option value="Pendiente">Pendiente de justificar</option><option value="Justificado">Justificado</option><option value="En producción">Aún en producción</option></select></div>
+      <input type="text" id="ceroBuscar" placeholder="Buscar OP, material, modelo o centro..." style="flex:1; min-width:200px;">
+      <button class="btn small" id="btnExportarConsumoCero">Exportar Excel</button>
+    </div>
+    <div class="field-hint" id="ceroResumen" style="margin-bottom:10px;"></div>
+    <div class="section-title" style="font-size:15px;">Por programa</div>
+    <div class="table-scroll" style="height:auto; max-height:40vh; margin-bottom:18px;">
+      <table>
+        <thead><tr><th>Programa</th><th style="text-align:right;">OPs</th><th style="text-align:right;">Materiales del programa</th><th style="text-align:right;">Con consumo en 0</th><th style="text-align:right;">%</th><th style="text-align:right;">OPs con algún 0</th><th style="text-align:right;">$ Estándar MP en 0</th><th style="text-align:right;">Stephany</th><th style="text-align:right;">Ismael</th></tr></thead>
+        <tbody id="ceroTbodyProgramas"></tbody>
+      </table>
+    </div>
+    <div class="section-title" style="font-size:15px;">Por material (los que más se repiten)</div>
+    <div class="table-scroll" style="height:auto; max-height:40vh; margin-bottom:18px;">
+      <table>
+        <thead><tr><th>Material</th><th>Descripción</th><th>Responsable</th><th style="text-align:right;">Veces en 0</th><th style="text-align:right;">Programas</th><th style="text-align:right;">Cant. Estándar</th><th style="text-align:right;">$ Estándar MP</th></tr></thead>
+        <tbody id="ceroTbodyMateriales"></tbody>
+      </table>
+    </div>
+    <div class="section-title" style="font-size:15px;">Detalle</div>
+    <div class="table-scroll" style="height:auto; max-height:70vh;">
+      <table>
+        <thead><tr><th>Programa</th><th>OP</th><th>Modelo</th><th>Avance OP</th><th>Material</th><th>Descripción</th><th>Responsable</th><th>Centro de Trabajo</th><th style="text-align:right;">Cant. Estándar</th><th style="text-align:right;">$ Estándar MP</th><th>Situación</th><th>Razón</th></tr></thead>
+        <tbody id="ceroTbodyDetalle"></tbody>
+      </table>
+    </div>
+  </main>
+</div>
+
 <div id="tab-minuta" class="hidden">
   <div id="minuta-nivel-lista">
     <main>
@@ -1617,7 +1659,7 @@ function marcarSidebarActivo(id){
   const btn = document.getElementById(id);
   if(btn) btn.classList.add('active');
 }
-const TABS_APP = ['tab-viewer','tab-admin','tab-minuta','tab-transferencias','tab-centros','tab-bitacora','tab-cambios'];
+const TABS_APP = ['tab-viewer','tab-admin','tab-minuta','tab-transferencias','tab-centros','tab-bitacora','tab-cambios','tab-consumoCero'];
 function mostrarTab(id){
   TABS_APP.forEach(t=> document.getElementById(t).classList.toggle('hidden', t !== id));
 }
@@ -3217,6 +3259,176 @@ document.getElementById('btnExportarCambiosOP').addEventListener('click', ()=>{
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Cambios en OPs');
   XLSX.writeFile(wb, `Cambios_OPs_${document.getElementById('cambiosDesde').value}_a_${document.getElementById('cambiosHasta').value}.xlsx`);
+});
+
+/* ============================================================
+   MATERIALES CON CONSUMO EN 0 (todos los programas del periodo)
+   Se calcula al vuelo con construirProgramaDia, igual que las demas pantallas.
+   ============================================================ */
+let CONSUMO_CERO = {programas: [], lineas: []};
+const DIAS_CORTOS_CERO = ['dom','lun','mar','mié','jue','vie','sáb'];
+function fmtProgramaCero(f){
+  const d = new Date(f + 'T12:00:00');
+  return `${DIAS_CORTOS_CERO[d.getDay()]} ${f.slice(8,10)}/${f.slice(5,7)}/${f.slice(0,4)}`;
+}
+function situacionConsumoCero(l){
+  if(l.razonAutomatica) return 'En producción';
+  return l.razon ? 'Justificado' : 'Pendiente';
+}
+
+async function irAConsumoCero(){
+  mostrarTab('tab-consumoCero');
+  marcarSidebarActivo('sbConsumoCero');
+  const d = document.getElementById('ceroDesde'), h = document.getElementById('ceroHasta');
+  if(!d.value || !h.value){
+    const hoy = fechaLocalHoyISO();
+    d.value = hoy.slice(0, 8) + '01';
+    h.value = hoy;
+  }
+  await cargarConsumoCero();
+}
+
+async function cargarConsumoCero(){
+  const tb = document.getElementById('ceroTbodyProgramas');
+  tb.innerHTML = '<tr><td colspan="9" style="text-align:center; color:var(--muted); padding:16px;">Calculando...</td></tr>';
+  document.getElementById('ceroTbodyMateriales').innerHTML = '';
+  document.getElementById('ceroTbodyDetalle').innerHTML = '';
+  const desde = document.getElementById('ceroDesde').value, hasta = document.getElementById('ceroHasta').value;
+  if(!desde || !hasta || desde > hasta){ tb.innerHTML = '<tr><td colspan="9" style="color:var(--bad); padding:16px;">Revisa las fechas.</td></tr>'; return; }
+  if(!Object.keys(ESTANDARES_OP).length) await refrescarDatosPrograma();
+  const fechas = [...new Set(Object.values(ESTANDARES_OP).map(s => s.fechaVenc).filter(f => f && f >= desde && f <= hasta))].sort();
+  const programas = [], lineas = [];
+  for(const f of fechas){
+    const ls = await construirProgramaDia(f);
+    if(!ls.length) continue;
+    programas.push({fecha: f, ops: new Set(ls.map(l => l.noOP)).size, materiales: ls.length});
+    ls.filter(l => l.consumoCero).forEach(l => lineas.push({...l, fechaPrograma: f, responsable: responsableMaterial(l.descripcion), situacion: situacionConsumoCero(l)}));
+  }
+  CONSUMO_CERO = {programas, lineas};
+  renderConsumoCero();
+}
+
+function consumoCeroFiltrado(){
+  const resp = document.getElementById('ceroResponsable').value;
+  const sit = document.getElementById('ceroSituacion').value;
+  const q = quitarAcentos(document.getElementById('ceroBuscar').value.trim().toUpperCase());
+  return CONSUMO_CERO.lineas.filter(l => {
+    if(resp && l.responsable !== resp) return false;
+    if(sit && l.situacion !== sit) return false;
+    if(!q) return true;
+    return quitarAcentos([l.noOP, l.noComponente, l.modelo, l.descripcion, l.ruta, l.razon].join(' ').toUpperCase()).includes(q);
+  });
+}
+
+function agruparConsumoCero(lista){
+  const porDia = {}, porMat = {};
+  lista.forEach(l => {
+    const d = porDia[l.fechaPrograma] || (porDia[l.fechaPrograma] = {n: 0, usd: 0, ops: new Set(), Stephany: 0, Ismael: 0});
+    d.n++; d.usd += l.estandarUSD; d.ops.add(l.noOP); d[l.responsable]++;
+    const m = porMat[l.noComponente] || (porMat[l.noComponente] = {sku: l.noComponente, descripcion: l.descripcion, responsable: l.responsable, n: 0, dias: new Set(), cant: 0, usd: 0});
+    m.n++; m.dias.add(l.fechaPrograma); m.cant += l.cantidadEstandar; m.usd += l.estandarUSD;
+  });
+  const materiales = Object.values(porMat).sort((a, b) => b.n - a.n || b.usd - a.usd);
+  return {porDia, materiales};
+}
+
+function renderConsumoCero(){
+  const lista = consumoCeroFiltrado();
+  const {porDia, materiales} = agruparConsumoCero(lista);
+  const progs = CONSUMO_CERO.programas;
+  const totMat = progs.reduce((s, p) => s + p.materiales, 0);
+  const totUSD = lista.reduce((s, l) => s + l.estandarUSD, 0);
+  const sit = {};
+  lista.forEach(l => { sit[l.situacion] = (sit[l.situacion] || 0) + 1; });
+  document.getElementById('ceroResumen').textContent = progs.length
+    ? `${progs.length} programa(s) · ${lista.length} material(es) con consumo en 0 en ${new Set(lista.map(l => l.noOP)).size} OP(s) · ${fmtMoney(totUSD)} de $ Estándar MP` + (lista.length ? ' · ' + ['Pendiente','Justificado','En producción'].filter(s => sit[s]).map(s => `${s} ${sit[s]}`).join(' · ') : '')
+    : '';
+  const vacio = (n, txt) => `<tr><td colspan="${n}" style="text-align:center; color:var(--muted); padding:16px;">${txt}</td></tr>`;
+  const num = n => n.toLocaleString('es-MX', {maximumFractionDigits: 3});
+
+  const tbP = document.getElementById('ceroTbodyProgramas');
+  if(!progs.length){ tbP.innerHTML = vacio(9, 'No hay programas en este periodo.'); }
+  else {
+    const filas = progs.map(p => {
+      const d = porDia[p.fecha] || {n: 0, usd: 0, ops: new Set(), Stephany: 0, Ismael: 0};
+      const pct = p.materiales ? d.n / p.materiales * 100 : 0;
+      return `<tr>
+        <td style="white-space:nowrap;">${fmtProgramaCero(p.fecha)}</td>
+        <td style="text-align:right;">${p.ops}</td>
+        <td style="text-align:right;">${p.materiales}</td>
+        <td style="text-align:right; font-weight:600; ${d.n ? 'color:var(--bad);' : ''}">${d.n}</td>
+        <td style="text-align:right;">${pct.toFixed(1)}%</td>
+        <td style="text-align:right;">${d.ops.size}</td>
+        <td style="text-align:right;">${fmtMoney(d.usd)}</td>
+        <td style="text-align:right;">${d.Stephany}</td>
+        <td style="text-align:right;">${d.Ismael}</td>
+      </tr>`;
+    }).join('');
+    const tSt = lista.filter(l => l.responsable === 'Stephany').length;
+    tbP.innerHTML = filas + `<tr class="fila-total" style="font-weight:700; border-top:2px solid var(--line);">
+      <td>Total</td>
+      <td style="text-align:right;">${progs.reduce((s, p) => s + p.ops, 0)}</td>
+      <td style="text-align:right;">${totMat}</td>
+      <td style="text-align:right;">${lista.length}</td>
+      <td style="text-align:right;">${totMat ? (lista.length / totMat * 100).toFixed(1) : '0.0'}%</td>
+      <td style="text-align:right;">${new Set(lista.map(l => l.fechaPrograma + '|' + l.noOP)).size}</td>
+      <td style="text-align:right;">${fmtMoney(totUSD)}</td>
+      <td style="text-align:right;">${tSt}</td>
+      <td style="text-align:right;">${lista.length - tSt}</td>
+    </tr>`;
+  }
+
+  const tbM = document.getElementById('ceroTbodyMateriales');
+  tbM.innerHTML = materiales.length ? materiales.map(m => `<tr>
+    <td style="white-space:nowrap;">${escHTMLTransf(m.sku)}</td>
+    <td>${escHTMLTransf(m.descripcion || '')}</td>
+    <td>${m.responsable}</td>
+    <td style="text-align:right; font-weight:600;">${m.n}</td>
+    <td style="text-align:right;">${m.dias.size}</td>
+    <td style="text-align:right;">${num(m.cant)}</td>
+    <td style="text-align:right;">${fmtMoney(m.usd)}</td>
+  </tr>`).join('') : vacio(7, 'Ningún material con consumo en 0.');
+
+  const tbD = document.getElementById('ceroTbodyDetalle');
+  const det = [...lista].sort((a, b) => a.fechaPrograma < b.fechaPrograma ? 1 : a.fechaPrograma > b.fechaPrograma ? -1 : String(a.noOP).localeCompare(String(b.noOP)));
+  tbD.innerHTML = det.length ? det.map(l => `<tr>
+    <td style="white-space:nowrap;">${fmtProgramaCero(l.fechaPrograma)}</td>
+    <td style="white-space:nowrap;"><strong>${escHTMLTransf(l.noOP)}</strong></td>
+    <td>${escHTMLTransf(l.modelo || '')}</td>
+    <td style="white-space:nowrap;">${escHTMLTransf(avanceOPTexto(l.noOP))}</td>
+    <td style="white-space:nowrap;">${escHTMLTransf(l.noComponente)}</td>
+    <td>${escHTMLTransf(l.descripcion || '')}</td>
+    <td>${l.responsable}</td>
+    <td>${escHTMLTransf(l.ruta || '—')}</td>
+    <td style="text-align:right;">${num(l.cantidadEstandar)}</td>
+    <td style="text-align:right;">${fmtMoney(l.estandarUSD)}</td>
+    <td style="white-space:nowrap; ${l.situacion === 'Pendiente' ? 'color:var(--bad); font-weight:600;' : ''}">${l.situacion}</td>
+    <td>${escHTMLTransf(l.razon || '')}</td>
+  </tr>`).join('') : vacio(12, 'Ningún material con consumo en 0.');
+}
+
+document.getElementById('ceroDesde').addEventListener('change', cargarConsumoCero);
+document.getElementById('ceroHasta').addEventListener('change', cargarConsumoCero);
+document.getElementById('ceroResponsable').addEventListener('change', renderConsumoCero);
+document.getElementById('ceroSituacion').addEventListener('change', renderConsumoCero);
+document.getElementById('ceroBuscar').addEventListener('input', renderConsumoCero);
+document.getElementById('btnExportarConsumoCero').addEventListener('click', ()=>{
+  const lista = consumoCeroFiltrado();
+  if(!CONSUMO_CERO.programas.length){ alert('No hay programas en este periodo.'); return; }
+  const {porDia, materiales} = agruparConsumoCero(lista);
+  const hojaProg = CONSUMO_CERO.programas.map(p => {
+    const d = porDia[p.fecha] || {n: 0, usd: 0, ops: new Set(), Stephany: 0, Ismael: 0};
+    return {Programa: p.fecha, OPs: p.ops, 'Materiales del programa': p.materiales, 'Con consumo en 0': d.n,
+      '%': p.materiales ? Math.round(d.n / p.materiales * 1000) / 10 : 0, 'OPs con algún 0': d.ops.size, '$ Estándar MP en 0': round2(d.usd), Stephany: d.Stephany, Ismael: d.Ismael};
+  });
+  const hojaMat = materiales.map(m => ({Material: m.sku, 'Descripción': m.descripcion || '', Responsable: m.responsable, 'Veces en 0': m.n, Programas: m.dias.size, 'Cant. Estándar': round3(m.cant), '$ Estándar MP': round2(m.usd)}));
+  const hojaDet = lista.map(l => ({Programa: l.fechaPrograma, OP: l.noOP, Modelo: l.modelo || '', 'Avance OP': avanceOPTexto(l.noOP), Material: l.noComponente,
+    'Descripción': l.descripcion || '', Responsable: l.responsable, 'Centro de Trabajo': l.ruta || '', 'Cant. Estándar': l.cantidadEstandar, '$ Estándar MP': l.estandarUSD, 'Situación': l.situacion, 'Razón': l.razon || ''}));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(hojaProg), 'Por programa');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(hojaMat.length ? hojaMat : [{Material: 'Sin datos'}]), 'Por material');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(hojaDet.length ? hojaDet : [{Programa: 'Sin datos'}]), 'Detalle');
+  XLSX.writeFile(wb, `Consumo_en_0_${document.getElementById('ceroDesde').value}_a_${document.getElementById('ceroHasta').value}.xlsx`);
 });
 
 /* ============================================================
@@ -4903,6 +5115,25 @@ let filtroConsumoCeroActivo = false;
 let filtroAlCienActivo = false;
 let filtroRechazoActivo = false;
 let filtroPendientesJustificarActivo = false;
+let filtroResponsable = null; // null | 'Stephany' | 'Ismael'
+// Responsable de cada material. Stephany: madera, melamina, MDF, chapacinta y empaque
+// (cajas, carton, esquineros protectores, honeycomb, unicel, tarimas...). Ismael: todo lo demas.
+// Es complementario: cada material cae en uno y solo uno, asi que no se pierde nada.
+function responsableMaterial(desc){
+  const d = quitarAcentos(String(desc ?? '').toUpperCase());
+  if(/\b(MELAMINA|MDF|CHAPACINTA|AGLOMERADO|MADERA|TRIPLAY|HONEYCOMB|CARTON|CAJA|CAJAS|UNICEL|TARIMA|TARIMAS|KRAF|KRAFT|SINGLE FACE|EMPLAYE|STRETCH|POLIETILENO|BURBUJA)\b/.test(d)) return 'Stephany';
+  if(/^CUBIERTA\b/.test(d)) return 'Stephany';
+  if(/\bESQUINERO\b/.test(d) && /\b(PROTECTOR|CARTON|UNICEL)\b/.test(d)) return 'Stephany';
+  return 'Ismael';
+}
+function pintarBotonesResponsable(){
+  ['btnFiltroStephany','btnFiltroIsmael'].forEach(id=>{
+    const b = document.getElementById(id);
+    const activo = filtroResponsable === b.dataset.resp;
+    b.style.background = activo ? 'var(--accent)' : '';
+    b.style.color = activo ? '#fff' : '';
+  });
+}
 let filtroOPsEspecificas = null; // array de numeros de OP, o null si no esta activo
 let filtroLineasEspecificas = null; // Set de lineaKey (solo esas lineas), o null si no esta activo
 let resumenSemanalCache = null;
@@ -7145,6 +7376,7 @@ function verSemanaCompleta(){
   const btnFiltroPendJustEl = document.getElementById('btnFiltroPendientesJustificar');
   btnFiltroPendJustEl.style.background = '';
   btnFiltroPendJustEl.style.color = 'var(--accent)';
+  filtroResponsable = null; pintarBotonesResponsable();
   lineasSeleccionadasLote.clear();
   document.getElementById('programa-nivel-semana').classList.add('hidden');
   document.getElementById('programa-nivel-fase').classList.remove('hidden');
@@ -7178,6 +7410,7 @@ function verProgramaFase(fase){
   const btnFiltroPendJustEl = document.getElementById('btnFiltroPendientesJustificar');
   btnFiltroPendJustEl.style.background = '';
   btnFiltroPendJustEl.style.color = 'var(--accent)';
+  filtroResponsable = null; pintarBotonesResponsable();
   lineasSeleccionadasLote.clear();
   document.getElementById('programa-nivel-semana').classList.add('hidden');
   document.getElementById('programa-nivel-mes').classList.add('hidden');
@@ -7221,6 +7454,14 @@ document.getElementById('btnFiltroPendientesJustificar').addEventListener('click
   e.target.style.background = filtroPendientesJustificarActivo ? 'var(--accent)' : '';
   e.target.style.color = filtroPendientesJustificarActivo ? '#1a1006' : 'var(--accent)';
   renderTablaProgramaFase();
+});
+['btnFiltroStephany','btnFiltroIsmael'].forEach(id=>{
+  document.getElementById(id).addEventListener('click', (e)=>{
+    const resp = e.currentTarget.dataset.resp;
+    filtroResponsable = filtroResponsable === resp ? null : resp;
+    pintarBotonesResponsable();
+    renderTablaProgramaFase();
+  });
 });
 
 function renderTheadProgramaFase(){
@@ -7297,6 +7538,9 @@ function renderTablaProgramaFase(){
   }
   if(filtroPendientesJustificarActivo){
     lineas = lineas.filter(l=> esLineaAlerta(l) && !l.razon);
+  }
+  if(filtroResponsable){
+    lineas = lineas.filter(l=> responsableMaterial(l.descripcion) === filtroResponsable);
   }
   if(filtroOPsEspecificas){
     lineas = lineas.filter(l=> filtroOPsEspecificas.includes(l.noOP));
