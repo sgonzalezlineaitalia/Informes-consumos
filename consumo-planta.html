@@ -4392,16 +4392,19 @@ document.getElementById('btnRenombrarRazon').addEventListener('click', async ()=
 
   statusEl.innerHTML = '<div class="status-msg info">Buscando líneas con esa Razón...</div>';
 
+  await refrescarRazonesPorLinea();
   let contador = 0;
+  const cambiosRazon = {};
   Object.keys(RAZONES_POR_LINEA).forEach(key=>{
     if(RAZONES_POR_LINEA[key].razon === textoViejo){
       RAZONES_POR_LINEA[key].razon = textoNuevo;
+      cambiosRazon[key] = RAZONES_POR_LINEA[key];
       contador++;
     }
   });
 
   if(contador > 0){
-    await db.collection('config').doc('razonesPorLinea').set({mapa: RAZONES_POR_LINEA});
+    await db.collection('config').doc('razonesPorLinea').set({mapa: cambiosRazon}, {merge: true});
   }
 
   // Si el texto viejo estaba marcado como "No contar en Top OPs", se traslada la marca al texto nuevo
@@ -4453,10 +4456,12 @@ document.getElementById('btnEliminarOPsCanceladas').addEventListener('click', as
   });
   if(seLimpioAlgoMas) await db.collection('config').doc('fechaOriginalOP').set({mapa: FECHA_ORIGINAL_OP});
 
+  await refrescarRazonesPorLinea();
   const razonKeysABorrar = Object.keys(RAZONES_POR_LINEA).filter(key => opsLista.includes(key.split('||')[1]));
   if(razonKeysABorrar.length > 0){
-    razonKeysABorrar.forEach(key => delete RAZONES_POR_LINEA[key]);
-    await db.collection('config').doc('razonesPorLinea').set({mapa: RAZONES_POR_LINEA});
+    const borrar = {};
+    razonKeysABorrar.forEach(key => { delete RAZONES_POR_LINEA[key]; borrar[key] = firebase.firestore.FieldValue.delete(); });
+    await db.collection('config').doc('razonesPorLinea').set({mapa: borrar}, {merge: true});
   }
 
   const avanceOperaciones = opsLista.filter(op => AVANCE_OP[safeDocId(op)] || AVANCE_OP[op]).map(op => ({tipo:'delete', ref: db.collection('avanceOP').doc(safeDocId(op))}));
@@ -5208,8 +5213,21 @@ function fmtMoney(n){
 
 async function guardarRazon(lineaKey, razon, tipoActual){
   RAZONES_POR_LINEA[lineaKey] = {razon, tipo: tipoActual};
-  await db.collection('config').doc('razonesPorLinea').set({mapa: RAZONES_POR_LINEA});
+  // Se escribe SOLO esta línea (merge). Antes se reescribía el mapa completo con la copia
+  // cargada al abrir la página, y si dos personas justificaban a la vez se borraban entre sí.
+  try{
+    await db.collection('config').doc('razonesPorLinea').set({mapa: {[lineaKey]: {razon, tipo: tipoActual}}}, {merge: true});
+  }catch(e){
+    console.error('guardarRazon', e);
+    alert('No se pudo guardar la justificación (' + (e.code || e.message) + '). Revisa tu conexión y vuelve a intentarlo.');
+    throw e;
+  }
   lineasHistoricoCache = null; consumoAcumuladoCache = null;
+}
+// Antes de cambios masivos (renombrar / eliminar OPs) se relee lo último de Firestore
+// para no pisar justificaciones que otra persona capturó después de abrir la página.
+async function refrescarRazonesPorLinea(){
+  try{ await cargarRazonesPorLineaDesdeDB(); }catch(e){ console.error('refrescarRazonesPorLinea', e); }
 }
 function tipoDeDesviacion(diferencia){
   if(diferencia > 0.0001) return 'gasto';
