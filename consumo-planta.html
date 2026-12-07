@@ -4072,25 +4072,21 @@ async function cargarEstandaresDesdeArchivo(file, statusEl){
     rutasNuevas++;
   }
 
-  // Fecha original de cada OP: al inicio de cada mes, la practica interna cambia
-  // la Fecha Vencimiento de OPs viejas al primer lunes del mes. Para no perder el
-  // historial (Razones, Modo de Calculo, Programa de esa OP), se fija la fecha la
-  // PRIMERA vez que se ve esa OP, y de ahi en adelante se ignora cualquier cambio
-  // de fecha que venga en archivos futuros para esa misma OP.
-  let opsConFechaCorregida = 0;
+  // Desde 2026-12-07 cada OP va en su fecha REAL (la que trae el archivo / BC): si le mueven
+  // la fecha, la OP se mueve de día (decisión del dueño). Las Razones y el Modo de Cálculo se
+  // siguen encontrando por OP+SKU (razonDeLinea / modoDeLinea). FECHA_ORIGINAL_OP solo guarda
+  // la primera fecha vista, como referencia.
+  const opsConFechaCorregida = 0;
+  const fechasPrimeraVez = {};
   Object.keys(registros).forEach(key=>{
     const opNum = key.split('__')[0];
     const fechaNueva = registros[key].fechaVenc;
     if(!fechaNueva) return;
-    if(!FECHA_ORIGINAL_OP[opNum]){
-      FECHA_ORIGINAL_OP[opNum] = fechaNueva; // primera vez que se ve esta OP
-    } else if(FECHA_ORIGINAL_OP[opNum] !== fechaNueva){
-      registros[key].fechaVenc = FECHA_ORIGINAL_OP[opNum]; // se ignora el cambio, se usa la original
-      opsConFechaCorregida++;
-    }
+    registros[key].fechaVencBC = fechaNueva;
+    if(!FECHA_ORIGINAL_OP[opNum]){ FECHA_ORIGINAL_OP[opNum] = fechaNueva; fechasPrimeraVez[opNum] = fechaNueva; }
   });
-  if(opsConFechaCorregida > 0){
-    await db.collection('config').doc('fechaOriginalOP').set({mapa: FECHA_ORIGINAL_OP});
+  if(Object.keys(fechasPrimeraVez).length > 0){
+    await db.collection('config').doc('fechaOriginalOP').set({mapa: fechasPrimeraVez}, {merge: true});
   }
 
   statusEl.innerHTML = `<div class="status-msg info">Guardando ${Object.keys(registros).length} líneas de estándar en lotes...</div>`;
@@ -5229,6 +5225,30 @@ async function guardarRazon(lineaKey, razon, tipoActual){
 async function refrescarRazonesPorLinea(){
   try{ await cargarRazonesPorLineaDesdeDB(); }catch(e){ console.error('refrescarRazonesPorLinea', e); }
 }
+// Razones y Modo por línea se guardan con llave "fecha||OP||SKU". Como las OPs ahora se
+// mueven a su fecha real, si no hay registro en la fecha actual se usa el de la misma
+// OP+SKU guardado con otra fecha (la más reciente). Así la justificación sigue a la OP.
+const _indiceOPSKU = new WeakMap();
+function valorPorOPSKU(mapa, lineaKey){
+  if(!mapa) return undefined;
+  if(mapa[lineaKey]) return mapa[lineaKey];
+  let c = _indiceOPSKU.get(mapa);
+  const n = Object.keys(mapa).length;
+  if(!c || c.n !== n){
+    const idx = new Map();
+    Object.keys(mapa).forEach(k=>{
+      const i = k.indexOf('||'); if(i < 0) return;
+      const fecha = k.slice(0, i), resto = k.slice(i + 2);
+      const prev = idx.get(resto);
+      if(!prev || fecha > prev.fecha) idx.set(resto, {fecha, k});
+    });
+    c = {n, idx};
+    _indiceOPSKU.set(mapa, c);
+  }
+  const i = lineaKey.indexOf('||');
+  const hit = i >= 0 ? c.idx.get(lineaKey.slice(i + 2)) : null;
+  return hit ? mapa[hit.k] : undefined;
+}
 function tipoDeDesviacion(diferencia){
   if(diferencia > 0.0001) return 'gasto';
   if(diferencia < -0.0001) return 'faltante';
@@ -6057,9 +6077,10 @@ async function construirProgramaDia(fechaD){
     const fechaEsperada = fase != null ? fechaEsperadaPorFase(fechaD, fase, diasPrograma) : fechaD;
     const lineaKey = fechaD + '||' + noOP + '||' + noComponente;
 
+    const modoLinea = valorPorOPSKU(MODO_POR_LINEA, lineaKey);
     let modoAplica;
-    if(MODO_POR_LINEA[lineaKey]){
-      modoAplica = MODO_POR_LINEA[lineaKey] === 'ajustado';
+    if(modoLinea){
+      modoAplica = modoLinea === 'ajustado';
     } else if(fasesMultiples && fasesMultiples.length>0){
       modoAplica = fasesMultiples.every(f => modoCalculoPorFase[f] === 'ajustado');
     } else {
@@ -6100,7 +6121,8 @@ async function construirProgramaDia(fechaD){
         razonAuto = `Aún en producción (${pctAvanceAuto}% de avance)`;
       }
     }
-    const razonGuardada = (RAZONES_POR_LINEA[lineaKey] && RAZONES_POR_LINEA[lineaKey].tipo === tipoDeDesviacion(diferencia)) ? RAZONES_POR_LINEA[lineaKey].razon : '';
+    const razonReg = valorPorOPSKU(RAZONES_POR_LINEA, lineaKey);
+    const razonGuardada = (razonReg && razonReg.tipo === tipoDeDesviacion(diferencia)) ? razonReg.razon : '';
 
     lineas.push({
       noOP, noComponente, modelo: std.modelo, descripcion: std.descripcion, ruta, fase, fasesMultiples, rutasOriginales: std.rutasOriginales || null, porRuta: std.porRuta || null,
@@ -6109,7 +6131,7 @@ async function construirProgramaDia(fechaD){
       estandarUSD, realUSD: round2(cantidadRealConsumida * std.costoUnitario), costoUnitarioEstandar: std.costoUnitario,
       lineaKey, tieneEstandar: true,
       modoUsado: modoAplica ? 'ajustado' : 'completo',
-      tieneOverrideLinea: !!MODO_POR_LINEA[lineaKey],
+      tieneOverrideLinea: !!modoLinea,
       permiteAhorro: seAhorroPermitido,
       ahorroSospechoso, consumoCero,
       razon: razonAuto || razonGuardada,
