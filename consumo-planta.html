@@ -2636,7 +2636,15 @@ async function cargarTransfSemana(){
     renderTransfSemana();
   }catch(e){
     console.error('cargarTransfSemana', e);
-    document.getElementById('tsTbodyFamilias').innerHTML = `<tr><td colspan="8" style="color:var(--bad); padding:16px;">No se pudo calcular: ${escHTMLTransf(e.message || e)}</td></tr>`;
+    const msg = String(e.message || e);
+    // Firestore a veces se desconecta un momento ("client is offline"): reintentar solo una vez.
+    if(/offline|unavailable/i.test(msg) && !cargarTransfSemana.reintentando){
+      document.getElementById('tsTbodyFamilias').innerHTML = '<tr><td colspan="8" class="vp-vacio">Sin conexión con la base de datos, reintentando...</td></tr>';
+      cargarTransfSemana.reintentando = true;
+      setTimeout(async () => { try{ await cargarTransfSemana(); } finally { cargarTransfSemana.reintentando = false; } }, 3000);
+      return;
+    }
+    document.getElementById('tsTbodyFamilias').innerHTML = `<tr><td colspan="8" style="color:var(--bad); padding:16px;">No se pudo calcular: ${escHTMLTransf(msg)}${/offline|unavailable/i.test(msg) ? ' — revisa tu conexión a internet y vuelve a entrar a la pantalla.' : ''}</td></tr>`;
   }
 }
 
@@ -8464,7 +8472,7 @@ function ftPasa(tr, est, excepto){
   return true;
 }
 function ftNumero(v){
-  const s = String(v);
+  const s = String(v).replace(/[−–]/g, '-'); // signo menos tipográfico (−) = negativo
   if(/^\d{4}-\d{2}-\d{2}/.test(s)) return null; // fechas ISO se comparan como texto
   const n = parseFloat(s.replace(/[$,%\s]/g, ''));
   return /^[-+$\d.,%\s]+$/.test(s) && !isNaN(n) ? n : null;
