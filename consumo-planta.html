@@ -319,6 +319,7 @@ select.razon.empty{border-color:var(--warn); background:#fbf0dd;}
     <button class="sidebar-btn" id="sbResumenMensual" onclick="irAReporte(); verResumenMensual(); marcarSidebarActivo('sbResumenMensual');">📊 Resumen Mensual</button>
     <button class="sidebar-btn" id="sbReporteAlterno" onclick="irAReporte(); verReporteAlterno(); marcarSidebarActivo('sbReporteAlterno');">🔀 Reporte Avance Producción (OP'S Terminadas)</button>
     <button class="sidebar-btn" id="sbTransferencias" onclick="irATransferencias()">🚚 Transferencias vs Consumo (Beta)</button>
+    <button class="sidebar-btn" id="sbTransfSemana" onclick="irATransfSemana()">📦 Transferencias semanales</button>
     <button class="sidebar-btn" id="sbCentros" onclick="irACentros()">🏭 Costos por Centro de Trabajo</button>
 
     <div class="sidebar-section-label">Seguimiento</div>
@@ -1292,6 +1293,75 @@ select.razon.empty{border-color:var(--warn); background:#fbf0dd;}
   </main>
 </div>
 
+<div id="tab-transfSemana" class="hidden">
+  <main>
+    <div class="vp-head">
+      <div class="vp-icono" style="background:#e6eef8;">📦</div>
+      <div>
+        <h2>Transferencias semanales</h2>
+        <p>Lo que se transfirió a WIP para los programas de la semana contra su Estándar y Real (los mismos de la página principal), el acumulado del mes y lo que hay en el almacén WIP. Las transferencias se cargan solas desde Business Central.</p>
+      </div>
+    </div>
+    <div class="vp-filtros">
+      <button class="date-arrow" id="tsPrev">‹</button>
+      <div class="date-display" id="tsSemanaDisplay" style="font-size:15px; min-width:230px; text-align:center;">—</div>
+      <button class="date-arrow" id="tsNext">›</button>
+      <div class="vp-campo"><label>Familia</label><select id="tsFamilia"><option value="">Todas</option></select></div>
+      <div class="vp-campo vp-buscar"><label>Buscar</label><input type="text" id="tsBuscar" placeholder="SKU o descripción..."></div>
+      <button class="btn" id="tsPDF" style="min-height:36px;">📄 PDF</button>
+      <button class="btn" id="tsExcel" style="min-height:36px;">⬇ Excel</button>
+    </div>
+    <div id="tsAvisos"></div>
+    <div class="vp-kpis" id="tsKpis"></div>
+    <div class="field-hint" id="tsInfo" style="margin:-4px 0 14px;"></div>
+    <div class="vp-card">
+      <div class="vp-card-head"><h3>🧱 Por familia de material</h3><span class="vp-cuenta" id="tsCuentaFamilias"></span><span class="vp-der field-hint" style="margin:0;">Clic en una familia para ver sus SKU</span></div>
+      <div class="table-scroll" style="height:auto; max-height:45vh;">
+        <table>
+          <thead><tr><th>Familia</th><th style="text-align:right;">SKUs</th><th style="text-align:right;">$ Transferido</th><th style="text-align:right;">$ Estándar MP</th><th style="text-align:right;">$ Real MP</th><th style="text-align:right;">Transf. vs Estándar</th><th style="text-align:right;">Transf. vs Real</th><th style="text-align:right;">% vs Real</th></tr></thead>
+          <tbody id="tsTbodyFamilias"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="vp-card">
+      <div class="vp-card-head"><h3>🔎 Detalle por SKU (semana)</h3><span class="vp-cuenta" id="tsCuentaSku"></span></div>
+      <div class="table-scroll" style="height:auto; max-height:65vh;">
+        <table>
+          <thead><tr><th>SKU</th><th>Descripción</th><th>Familia</th><th>Grupo</th><th style="text-align:right;">Transf. Cant.</th><th style="text-align:right;">$ Transferido</th><th style="text-align:right;">Est. Cant.</th><th style="text-align:right;">$ Estándar MP</th><th style="text-align:right;">Real Cant.</th><th style="text-align:right;">$ Real MP</th><th style="text-align:right;">Transf. vs Estándar</th><th style="text-align:right;">Transf. vs Real</th><th style="text-align:right;">En WIP (foto)</th></tr></thead>
+          <tbody id="tsTbodySku"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="vp-card">
+      <div class="vp-card-head"><h3 id="tsMesTitulo">📅 Acumulado del mes</h3><span class="vp-der field-hint" style="margin:0;">Programas del día 1 del mes al viernes de la semana</span></div>
+      <div class="vp-kpis" id="tsMesKpis" style="margin-top:6px;"></div>
+      <div class="table-scroll" style="height:auto; max-height:45vh;">
+        <table>
+          <thead><tr><th>Familia</th><th style="text-align:right;">SKUs</th><th style="text-align:right;">$ Transferido</th><th style="text-align:right;">$ Estándar MP</th><th style="text-align:right;">$ Real MP</th><th style="text-align:right;">Transf. vs Estándar</th><th style="text-align:right;">Transf. vs Real</th><th style="text-align:right;">% vs Real</th></tr></thead>
+          <tbody id="tsTbodyMesFamilias"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="vp-card">
+      <div class="vp-card-head"><h3>🏭 Inventario en WIP</h3><span class="vp-cuenta" id="tsCuentaInv"></span><span class="vp-der" style="margin:0; font-size:13px;" id="tsInvFecha"></span></div>
+      <div id="tsInvAviso"></div>
+      <div class="table-scroll" style="height:auto; max-height:45vh;">
+        <table>
+          <thead><tr><th>Ubicación</th><th>Fase</th><th style="text-align:right;">Líneas</th><th style="text-align:right;">$ Valor</th></tr></thead>
+          <tbody id="tsTbodyInvUb"></tbody>
+        </table>
+      </div>
+      <div class="vp-card-head" style="margin-top:16px;"><h3 style="font-size:14px;">📋 Qué hay en WIP (foto)</h3><span class="vp-cuenta" id="tsCuentaInvSku"></span></div>
+      <div class="table-scroll" style="height:auto; max-height:55vh;">
+        <table>
+          <thead><tr><th>SKU</th><th>Descripción</th><th>Familia</th><th>Grupo</th><th>Ubicación</th><th style="text-align:right;">Cantidad</th><th style="text-align:right;">$ Valor</th></tr></thead>
+          <tbody id="tsTbodyInvSku"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+</div>
+
 <div id="tab-centros" class="hidden">
   <main>
     <div style="display:flex; align-items:center; gap:12px; margin-bottom:14px; flex-wrap:wrap;">
@@ -1740,7 +1810,7 @@ function marcarSidebarActivo(id){
   const btn = document.getElementById(id);
   if(btn) btn.classList.add('active');
 }
-const TABS_APP = ['tab-viewer','tab-admin','tab-minuta','tab-transferencias','tab-centros','tab-bitacora','tab-cambios','tab-consumoCero'];
+const TABS_APP = ['tab-viewer','tab-admin','tab-minuta','tab-transferencias','tab-centros','tab-bitacora','tab-cambios','tab-consumoCero','tab-transfSemana'];
 function mostrarTab(id){
   TABS_APP.forEach(t=> document.getElementById(t).classList.toggle('hidden', t !== id));
 }
@@ -2495,6 +2565,432 @@ document.getElementById('btnDescargarTransf').addEventListener('click', ()=>{
   }))), 'Producción interna');
   XLSX.writeFile(wb, `Transferencias_vs_Consumo_${c.ym}.xlsx`);
 });
+
+/* ============================================================
+   TRANSFERENCIAS SEMANALES (tab-transfSemana)
+   - Estándar / Real: los mismos de la página principal (Programa de la semana): todos los
+     programas de lunes a viernes, todas las líneas (también las que siguen en 0) y todas las OPs.
+   - Transferido: transferencias a WIP (cargadas desde BC) asignadas a la fecha programa estimada
+     (+3/+2/+1/+0 días hábiles según la fase), igual que la vista mensual.
+   - Las diferencias (Transferido vs Estándar / Real) solo usan los SKU que se surten por
+     transferencia; la producción interna (SKU que nunca se transfieren) va en su propio renglón.
+   - Acumulado del mes: lo mismo del día 1 del mes al viernes de la semana.
+   - Inventario WIP: la foto más reciente de Business Central, con su fecha y hora.
+   ============================================================ */
+let tsLunes = null, tsCache = null, tsFamiliaSel = '';
+const tsDiasCache = new Map();
+const TS_FAMILIAS = ['Melamina', 'Chapacinta', 'Acero', 'Telas', 'Empaque', 'Otros materiales'];
+function tsDif(n){ return (n > 0.5 ? '+' : (n < -0.5 ? '−' : '')) + fmtMoney(Math.abs(n)); }
+function tsColor(n){ return n > 0.5 ? 'var(--bad)' : (n < -0.5 ? 'var(--warn)' : 'var(--text)'); }
+function tsGrupoCorto(g){
+  const s = String(g || '').toUpperCase();
+  return s.startsWith('MP') ? 'MP' : s.startsWith('PP') ? 'PP' : s.startsWith('PT') ? 'PT' : (s || '—');
+}
+function tsMesCorto(m){ return MESES_TRANSF[m - 1].slice(0, 3).toLowerCase(); }
+function tsTextoSemana(lunes){
+  const vie = sumarDiasISO(lunes, 4);
+  const [y1, m1, d1] = lunes.split('-').map(Number), [y2, m2, d2] = vie.split('-').map(Number);
+  return m1 === m2 ? `Semana del ${d1} al ${d2} de ${tsMesCorto(m2)} ${y2}` : `Semana del ${d1} ${tsMesCorto(m1)}${y1 !== y2 ? ' ' + y1 : ''} al ${d2} ${tsMesCorto(m2)} ${y2}`;
+}
+function tsTextoMes(desde, hasta){
+  const [y, m, d1] = desde.split('-').map(Number), d2 = Number(hasta.slice(8, 10));
+  return `${MESES_TRANSF[m - 1]} ${y} (del ${d1} al ${d2} de ${tsMesCorto(m)})`;
+}
+function tsTextoFoto(foto){
+  if(!foto) return '';
+  const [y, m, d] = foto.fecha.split('-').map(Number);
+  const hora = foto.fechaHora ? new Date(foto.fechaHora).toLocaleTimeString('es-MX', {hour: '2-digit', minute: '2-digit'}) : '';
+  return `${d} ${tsMesCorto(m)} ${y}${hora ? ' a las ' + hora : ''}`;
+}
+async function tsLineasDia(d){
+  if(!tsDiasCache.has(d)) tsDiasCache.set(d, await construirProgramaDia(d));
+  return tsDiasCache.get(d);
+}
+
+async function irATransfSemana(){
+  mostrarTab('tab-transfSemana');
+  marcarSidebarActivo('sbTransfSemana');
+  if(!tsLunes) tsLunes = lunesDeSemana(fechaLocalHoyISO());
+  await cargarTransfSemana();
+}
+
+async function cargarTransfSemana(){
+  document.getElementById('tsSemanaDisplay').textContent = tsTextoSemana(tsLunes);
+  document.getElementById('tsNext').disabled = tsLunes >= lunesDeSemana(fechaLocalHoyISO());
+  ['tsKpis', 'tsTbodySku', 'tsMesKpis', 'tsTbodyMesFamilias', 'tsTbodyInvUb', 'tsTbodyInvSku'].forEach(id => { document.getElementById(id).innerHTML = ''; });
+  document.getElementById('tsTbodyFamilias').innerHTML = '<tr><td colspan="8" class="vp-vacio">Calculando...</td></tr>';
+  try{
+    if(!Object.keys(ESTANDARES_OP).length) await refrescarDatosPrograma();
+    await cargarTransferenciasDesdeDB();
+    tsDiasCache.clear();
+    const lunes = tsLunes, viernes = sumarDiasISO(lunes, 4);
+    const desdeMes = viernes.slice(0, 7) + '-01';
+    const semana = await calcularTransfPeriodo(lunes, viernes);
+    const mes = await calcularTransfPeriodo(desdeMes, viernes);
+    const inv = await cargarFotoWIP();
+    if(lunes !== tsLunes) return; // el usuario ya cambió de semana
+    const grupos = inv.grupos || {};
+    [semana, mes].forEach(p => [...p.principales, ...p.internos].forEach(r => { if(!r.grupo) r.grupo = tsGrupoCorto(grupos[r.sku]); }));
+    semana.principales.forEach(r => { r.wip = (inv.porSku && inv.porSku[r.sku]) || 0; });
+    tsCache = {...semana, lunes, viernes, mes, inv};
+    renderTransfSemana();
+  }catch(e){
+    console.error('cargarTransfSemana', e);
+    document.getElementById('tsTbodyFamilias').innerHTML = `<tr><td colspan="8" style="color:var(--bad); padding:16px;">No se pudo calcular: ${escHTMLTransf(e.message || e)}</td></tr>`;
+  }
+}
+
+// Transferido, Estándar y Real de los programas con fecha entre desde y hasta (inclusive).
+async function calcularTransfPeriodo(desde, hasta){
+  const diasPrograma = calcularDiasPrograma();
+  const maxPrograma = [...diasPrograma].sort().pop() || '';
+  // SKU que se surten por transferencia: los que tienen alguna transferencia cargada.
+  const transferibles = new Set();
+  Object.values(TRANSFERENCIAS_DIA).forEach(fs => fs.forEach(f => transferibles.add(f.sku)));
+  const mapa = {};
+  const obt = (sku, desc) => {
+    if(!mapa[sku]) mapa[sku] = {sku, desc: desc || '', grupo: '', tCant: 0, tUSD: 0, eCant: 0, eUSD: 0, rCant: 0, rUSD: 0};
+    else if(!mapa[sku].desc && desc) mapa[sku].desc = desc;
+    return mapa[sku];
+  };
+  const sinFase = {filas: 0, usd: 0, ub: new Set()};
+  const desdeTransf = sumarDiasISO(desde, -10);
+  Object.entries(TRANSFERENCIAS_DIA).forEach(([fecha, filas]) => {
+    if(fecha < desdeTransf || fecha > hasta) return;
+    filas.forEach(f => {
+      if(SKUS_EXCLUIDOS.has(f.sku)) return;
+      const fase = CENTRO_A_FASE[f.ub] != null ? CENTRO_A_FASE[f.ub] : null;
+      if(fase == null){
+        if(fecha >= desde && fecha <= hasta){ sinFase.filas++; sinFase.usd += f.costo; sinFase.ub.add(f.ub); }
+        return;
+      }
+      const fp = sumarDiasHabilesAdelante(fecha, DIAS_TRANSF_POR_FASE[fase], diasPrograma, maxPrograma);
+      if(fp < desde || fp > hasta) return;
+      const r = obt(f.sku, f.desc);
+      r.tCant += f.cant; r.tUSD += f.costo;
+      if(f.grupo) r.grupo = f.grupo;
+    });
+  });
+  // Días: lunes a viernes (como la página principal) más cualquier otro día con programa.
+  const dias = [];
+  for(let d = desde; d <= hasta; d = sumarDiasISO(d, 1)) if(!esFinDeSemana(d) || diasPrograma.has(d)) dias.push(d);
+  let nDiasConPrograma = 0;
+  for(const d of dias){
+    const lineas = await tsLineasDia(d);
+    if(lineas.length) nDiasConPrograma++;
+    lineas.forEach(l => {
+      const r = obt(String(l.noComponente).trim(), l.descripcion);
+      r.eCant += l.cantidadEstandar; r.eUSD += l.estandarUSD;
+      r.rCant += l.cantidadReal; r.rUSD += l.realUSD;
+    });
+  }
+  const filas = Object.values(mapa).map(r => ({...r, familia: familiaMaterialAcum(r.desc), difE: r.tUSD - r.eUSD, difR: r.tUSD - r.rUSD}));
+  const principales = filas.filter(r => transferibles.has(r.sku));
+  const internos = filas.filter(r => !transferibles.has(r.sku));
+  const sumar = arr => arr.reduce((a, r) => ({tUSD: a.tUSD + r.tUSD, eUSD: a.eUSD + r.eUSD, rUSD: a.rUSD + r.rUSD, n: a.n + 1}), {tUSD: 0, eUSD: 0, rUSD: 0, n: 0});
+  const tot = sumar(principales);
+  tot.difE = tot.tUSD - tot.eUSD; tot.difR = tot.tUSD - tot.rUSD;
+  const totInterno = sumar(internos);
+  const totTodo = sumar(filas);
+  // Por familia (solo SKU que se transfieren) + renglón de producción interna
+  const fam = {};
+  principales.forEach(r => {
+    const f = fam[r.familia] || (fam[r.familia] = {familia: r.familia, n: 0, tUSD: 0, eUSD: 0, rUSD: 0});
+    f.n++; f.tUSD += r.tUSD; f.eUSD += r.eUSD; f.rUSD += r.rUSD;
+  });
+  const familias = TS_FAMILIAS.filter(f => fam[f]).map(f => fam[f]);
+  const avisos = [];
+  const fechasCargadas = Object.keys(TRANSFERENCIAS_DIA).sort();
+  if(!fechasCargadas.length) avisos.push('No hay transferencias cargadas todavía.');
+  else {
+    const primerProg = dias.find(d => diasPrograma.has(d));
+    if(primerProg){
+      const necesario = diaHabilAntes(primerProg, 3, diasPrograma);
+      if(fechasCargadas[0] > necesario) avisos.push(`Las transferencias cargadas empiezan el ${fechasCargadas[0]}; para programas desde el ${primerProg} se necesitan desde el ${necesario}. El Transferido puede salir bajo.`);
+    }
+  }
+  return {desde, hasta, dias, nDiasConPrograma, principales, internos, familias, tot, totInterno, totTodo, sinFase, avisos};
+}
+
+// Foto más reciente del almacén WIP (Business Central). No se reconstruyen días pasados.
+async function cargarFotoWIP(){
+  const [fotoSnap, gDoc] = await Promise.all([
+    db.collection('inventarioWIP').orderBy('fecha', 'desc').limit(1).get(),
+    db.collection('config').doc('grupoInventarioProducto').get()
+  ]);
+  const grupos = gDoc.exists ? (gDoc.data().mapa || {}) : {};
+  let foto = null;
+  fotoSnap.forEach(d => { foto = d.data(); });
+  if(!foto) return {grupos, sinFoto: true};
+  const filas = (foto.filas || []).filter(f => Math.abs(f.cant) > 0.0005)
+    .map(f => ({...f, desc: f.desc || '', familia: familiaMaterialAcum(f.desc || ''), grupo: tsGrupoCorto(f.grupo || grupos[f.sku])}))
+    .sort((a, b) => b.valor - a.valor);
+  const porUb = {}, porSku = {};
+  filas.forEach(f => {
+    const u = porUb[f.ub] || (porUb[f.ub] = {ub: f.ub, n: 0, valor: 0});
+    u.n++; u.valor += f.valor || 0;
+    porSku[f.sku] = (porSku[f.sku] || 0) + (f.valor || 0);
+  });
+  const ubicaciones = Object.values(porUb).sort((a, b) => b.valor - a.valor);
+  const total = filas.reduce((s, f) => s + (f.valor || 0), 0);
+  return {grupos, foto: {fecha: foto.fecha, fechaHora: foto.fechaHora}, filas, ubicaciones, total, porSku};
+}
+
+// Filas HTML de la tabla por familia (incluye producción interna y total = página principal)
+function tsFilasFamilias(p, clic){
+  const filaFam = (f, tipo) => {
+    const dE = f.tUSD - f.eUSD, dR = f.tUSD - f.rUSD;
+    const interna = tipo === 'interna', total = tipo === 'total';
+    const attrs = clic && !interna && !total ? `style="cursor:pointer;${tsFamiliaSel === f.familia ? ' background:var(--panel-2);' : ''}" onclick="seleccionarFamiliaTS('${f.familia}')"` : (interna ? 'style="color:var(--muted);"' : '');
+    return `<tr class="${total ? 'fila-total' : ''}" ${attrs}>
+      <td>${total ? '<strong>Total (igual que la página principal)</strong>' : (interna ? 'Producción interna <span style="font-size:11px;">(no se transfiere)</span>' : escHTMLTransf(f.familia))}</td><td class="num">${f.n}</td>
+      <td class="num">${interna ? '—' : fmtMoney(f.tUSD)}</td><td class="num">${fmtMoney(f.eUSD)}</td><td class="num">${fmtMoney(f.rUSD)}</td>
+      <td class="num" style="color:${interna || total ? 'inherit' : tsColor(dE)}; font-weight:600;">${interna || total ? '' : tsDif(dE)}</td>
+      <td class="num" style="color:${interna || total ? 'inherit' : tsColor(dR)}; font-weight:600;">${interna || total ? '' : tsDif(dR)}</td>
+      <td class="num">${!interna && !total && f.rUSD > 0 ? (dR / f.rUSD * 100).toFixed(1) + '%' : ''}</td></tr>`;
+  };
+  if(!p.familias.length && !p.totInterno.n) return '<tr><td colspan="8" class="vp-vacio">Sin transferencias ni consumo en este periodo.</td></tr>';
+  const sub = {familia: 'Subtotal', n: p.tot.n, tUSD: p.tot.tUSD, eUSD: p.tot.eUSD, rUSD: p.tot.rUSD};
+  return p.familias.map(f => filaFam(f, '')).join('')
+    + `<tr style="font-weight:600; border-top:2px solid var(--border);"><td>Subtotal materiales que se transfieren</td><td class="num">${sub.n}</td><td class="num">${fmtMoney(sub.tUSD)}</td><td class="num">${fmtMoney(sub.eUSD)}</td><td class="num">${fmtMoney(sub.rUSD)}</td>
+       <td class="num" style="color:${tsColor(p.tot.difE)};">${tsDif(p.tot.difE)}</td><td class="num" style="color:${tsColor(p.tot.difR)};">${tsDif(p.tot.difR)}</td><td class="num">${p.tot.rUSD > 0 ? (p.tot.difR / p.tot.rUSD * 100).toFixed(1) + '%' : ''}</td></tr>`
+    + filaFam({familia: '', n: p.totInterno.n, tUSD: 0, eUSD: p.totInterno.eUSD, rUSD: p.totInterno.rUSD}, 'interna')
+    + filaFam({familia: '', n: p.totTodo.n, tUSD: p.totTodo.tUSD, eUSD: p.totTodo.eUSD, rUSD: p.totTodo.rUSD}, 'total');
+}
+
+function tsKpisHTML(p, extra){
+  const t = p.tot;
+  const kpiDif = (titulo, n, base) => {
+    const lbl = n > 0.5 ? 'se transfirió de más' : (n < -0.5 ? 'se transfirió de menos' : 'sin diferencia');
+    return `<div class="vp-kpi" style="--kpi-color:${n > 0.5 ? '#d1453b' : (n < -0.5 ? '#c98a1a' : '#1e9e6a')};"><div class="vp-kpi-label">${titulo}</div>
+      <div class="vp-kpi-valor" style="color:${tsColor(n)};">${fmtMoney(Math.abs(n))}</div><div class="vp-kpi-sub">${lbl}${base > 0 ? ` · ${(Math.abs(n) / base * 100).toFixed(1)}%` : ''}</div></div>`;
+  };
+  return `
+    <div class="vp-kpi" style="--kpi-color:#1e406e;"><div class="vp-kpi-label">🚚 $ Transferido</div><div class="vp-kpi-valor">${fmtMoney(t.tUSD)}</div><div class="vp-kpi-sub">${p.principales.filter(r => r.tUSD).length} SKUs transferidos</div></div>
+    <div class="vp-kpi" style="--kpi-color:#6b7a89;"><div class="vp-kpi-label">📐 $ Estándar MP</div><div class="vp-kpi-valor">${fmtMoney(p.totTodo.eUSD)}</div><div class="vp-kpi-sub">de los programas · ${fmtMoney(t.eUSD)} se transfiere</div></div>
+    <div class="vp-kpi" style="--kpi-color:#2f80c9;"><div class="vp-kpi-label">🔧 $ Real MP</div><div class="vp-kpi-valor">${fmtMoney(p.totTodo.rUSD)}</div><div class="vp-kpi-sub">consumido · ${fmtMoney(t.rUSD)} se transfiere</div></div>
+    ${kpiDif('⚖️ Transferido vs Estándar', t.difE, t.eUSD)}
+    ${kpiDif('⚖️ Transferido vs Real', t.difR, t.rUSD)}
+    ${extra || ''}`;
+}
+
+function renderTransfSemana(){
+  const c = tsCache;
+  if(!c) return;
+  const selF = document.getElementById('tsFamilia');
+  if(selF.options.length <= 1) TS_FAMILIAS.forEach(f => { const o = document.createElement('option'); o.value = f; o.textContent = f; selF.appendChild(o); });
+  selF.value = tsFamiliaSel;
+  const avisos = [...new Set([...c.avisos, ...c.mes.avisos])];
+  document.getElementById('tsAvisos').innerHTML = avisos.map(a => `<div class="status-msg err" style="margin-bottom:8px;">⚠ ${escHTMLTransf(a)}</div>`).join('');
+
+  const inv = c.inv;
+  const kpiWip = `<div class="vp-kpi" style="--kpi-color:#7b5ea7;"><div class="vp-kpi-label">🏭 En WIP (foto BC)</div><div class="vp-kpi-valor">${inv.sinFoto ? '—' : fmtMoney(inv.total)}</div><div class="vp-kpi-sub">${inv.sinFoto ? 'sin foto de inventario' : 'tomada el ' + tsTextoFoto(inv.foto)}</div></div>`;
+  document.getElementById('tsKpis').innerHTML = tsKpisHTML(c, kpiWip);
+
+  document.getElementById('tsInfo').innerHTML =
+    `Programas del ${c.lunes} al ${c.viernes} (${c.nDiasConPrograma} día(s) con programa), con todas sus líneas y OPs, igual que la página principal. ` +
+    `Las diferencias solo comparan los materiales que se surten por transferencia; la producción interna (${c.totInterno.n} SKU que nunca se transfieren) va aparte. ` +
+    `El Transferido cuenta cada transferencia en la fecha programa estimada según su fase (+3/+2/+1/+0 días hábiles).` +
+    (c.sinFase.filas > 0 ? ` <span style="color:var(--bad);">Sin fase (${[...c.sinFase.ub].join(', ')}): ${fmtMoney(c.sinFase.usd)}, no incluido.</span>` : '');
+
+  document.getElementById('tsTbodyFamilias').innerHTML = tsFilasFamilias(c, true);
+  document.getElementById('tsCuentaFamilias').textContent = `${c.familias.length} familia(s)`;
+
+  // Detalle por SKU
+  const q = quitarAcentos(document.getElementById('tsBuscar').value.trim().toUpperCase());
+  const pasa = r => (!tsFamiliaSel || r.familia === tsFamiliaSel) && (!q || quitarAcentos((r.sku + ' ' + r.desc).toUpperCase()).includes(q));
+  const skus = c.principales.filter(pasa).sort((a, b) => Math.abs(b.difR) - Math.abs(a.difR));
+  document.getElementById('tsCuentaSku').textContent = `${skus.length} SKU${tsFamiliaSel ? ' · ' + tsFamiliaSel : ''}`;
+  document.getElementById('tsTbodySku').innerHTML = skus.length ? skus.map(r => `<tr>
+    <td><span class="vp-sku">${escHTMLTransf(r.sku)}</span></td><td style="font-size:12px;">${escHTMLTransf(r.desc)}</td>
+    <td style="font-size:12px;">${escHTMLTransf(r.familia)}</td><td><span class="pill ${r.grupo === 'PT' ? 'morado' : (r.grupo === 'PP' ? 'azul' : 'gris')}">${escHTMLTransf(r.grupo || '—')}</span></td>
+    <td class="num">${fmtNumTransf(r.tCant)}</td><td class="num">${fmtMoney(r.tUSD)}</td>
+    <td class="num">${fmtNumTransf(r.eCant)}</td><td class="num">${fmtMoney(r.eUSD)}</td>
+    <td class="num">${fmtNumTransf(r.rCant)}</td><td class="num">${fmtMoney(r.rUSD)}</td>
+    <td class="num" style="color:${tsColor(r.difE)}; font-weight:600;">${tsDif(r.difE)}</td>
+    <td class="num" style="color:${tsColor(r.difR)}; font-weight:600;">${tsDif(r.difR)}</td>
+    <td class="num">${r.wip ? fmtMoney(r.wip) : '—'}</td></tr>`).join('')
+    : '<tr><td colspan="13" class="vp-vacio">Sin resultados.</td></tr>';
+
+  // Acumulado del mes
+  const m = c.mes;
+  document.getElementById('tsMesTitulo').textContent = `📅 Acumulado del mes: ${tsTextoMes(m.desde, m.hasta)}`;
+  document.getElementById('tsMesKpis').innerHTML = tsKpisHTML(m, '');
+  document.getElementById('tsTbodyMesFamilias').innerHTML = tsFilasFamilias(m, false);
+
+  // Inventario WIP (foto)
+  if(inv.sinFoto){
+    document.getElementById('tsInvFecha').innerHTML = '';
+    document.getElementById('tsInvAviso').innerHTML = '<div class="status-msg info">Todavía no hay foto del inventario de WIP. Se toma sola en la siguiente actualización desde Business Central.</div>';
+    document.getElementById('tsTbodyInvUb').innerHTML = '';
+    document.getElementById('tsTbodyInvSku').innerHTML = '';
+    document.getElementById('tsCuentaInv').textContent = '';
+    document.getElementById('tsCuentaInvSku').textContent = '';
+    return;
+  }
+  document.getElementById('tsInvFecha').innerHTML = `📸 Foto tomada en Business Central el <strong>${tsTextoFoto(inv.foto)}</strong>`;
+  const hoy = fechaLocalHoyISO();
+  document.getElementById('tsInvAviso').innerHTML = `<div class="status-msg info" style="margin-bottom:8px;">Es lo que había en el almacén WIP el <strong>${tsTextoFoto(inv.foto)}</strong>${c.viernes < hoy ? ', no al cierre de la semana que estás viendo' : ''}. Business Central solo da el inventario del momento; la foto se actualiza en cada sincronización (cada 15 min, de 8 a 18 h, L–V). Todo el almacén WIP, incluidos PROTOTIPOS y PROCESOS, valuado a cantidad × costo unitario.</div>`;
+  document.getElementById('tsCuentaInv').textContent = `${inv.ubicaciones.length} ubicación(es) · ${fmtMoney(inv.total)}`;
+  document.getElementById('tsTbodyInvUb').innerHTML = inv.ubicaciones.map(u => `<tr><td>${escHTMLTransf(u.ub || '(sin ubicación)')}</td>
+    <td>${CENTRO_A_FASE[u.ub] != null ? 'Fase ' + CENTRO_A_FASE[u.ub] : '—'}</td><td class="num">${u.n}</td><td class="num">${fmtMoney(u.valor)}</td></tr>`).join('')
+    + `<tr class="fila-total"><td><strong>Total WIP</strong></td><td></td><td class="num">${inv.filas.length}</td><td class="num"><strong>${fmtMoney(inv.total)}</strong></td></tr>`;
+  const invSkus = inv.filas.filter(pasa);
+  document.getElementById('tsCuentaInvSku').textContent = `${invSkus.length} línea(s) · ${fmtMoney(invSkus.reduce((s, e) => s + (e.valor || 0), 0))}`;
+  document.getElementById('tsTbodyInvSku').innerHTML = invSkus.length ? invSkus.map(e => `<tr>
+    <td><span class="vp-sku">${escHTMLTransf(e.sku)}</span></td><td style="font-size:12px;">${escHTMLTransf(e.desc)}</td>
+    <td style="font-size:12px;">${escHTMLTransf(e.familia)}</td><td><span class="pill ${e.grupo === 'PT' ? 'morado' : (e.grupo === 'PP' ? 'azul' : 'gris')}">${escHTMLTransf(e.grupo)}</span></td>
+    <td>${escHTMLTransf(e.ub)}</td><td class="num">${fmtNumTransf(e.cant)}</td><td class="num">${fmtMoney(e.valor)}</td></tr>`).join('')
+    : '<tr><td colspan="7" class="vp-vacio">Sin resultados.</td></tr>';
+}
+function seleccionarFamiliaTS(f){
+  tsFamiliaSel = tsFamiliaSel === f ? '' : f;
+  renderTransfSemana();
+}
+document.getElementById('tsPrev').addEventListener('click', () => { tsLunes = sumarDiasISO(tsLunes, -7); cargarTransfSemana(); });
+document.getElementById('tsNext').addEventListener('click', () => {
+  if(tsLunes >= lunesDeSemana(fechaLocalHoyISO())) return;
+  tsLunes = sumarDiasISO(tsLunes, 7); cargarTransfSemana();
+});
+document.getElementById('tsFamilia').addEventListener('change', e => { tsFamiliaSel = e.target.value; renderTransfSemana(); });
+document.getElementById('tsBuscar').addEventListener('input', () => renderTransfSemana());
+
+function tsFamiliasExcel(p){
+  const r = p.familias.map(x => ({Familia: x.familia, SKUs: x.n, '$ Transferido': round2(x.tUSD), '$ Estándar MP': round2(x.eUSD), '$ Real MP': round2(x.rUSD),
+    'Transf. vs Estándar': round2(x.tUSD - x.eUSD), 'Transf. vs Real': round2(x.tUSD - x.rUSD)}));
+  r.push({Familia: 'Subtotal materiales que se transfieren', SKUs: p.tot.n, '$ Transferido': round2(p.tot.tUSD), '$ Estándar MP': round2(p.tot.eUSD), '$ Real MP': round2(p.tot.rUSD), 'Transf. vs Estándar': round2(p.tot.difE), 'Transf. vs Real': round2(p.tot.difR)});
+  r.push({Familia: 'Producción interna (no se transfiere)', SKUs: p.totInterno.n, '$ Transferido': '', '$ Estándar MP': round2(p.totInterno.eUSD), '$ Real MP': round2(p.totInterno.rUSD), 'Transf. vs Estándar': '', 'Transf. vs Real': ''});
+  r.push({Familia: 'Total (igual que la página principal)', SKUs: p.totTodo.n, '$ Transferido': round2(p.totTodo.tUSD), '$ Estándar MP': round2(p.totTodo.eUSD), '$ Real MP': round2(p.totTodo.rUSD), 'Transf. vs Estándar': '', 'Transf. vs Real': ''});
+  return r;
+}
+
+document.getElementById('tsExcel').addEventListener('click', () => {
+  const c = tsCache;
+  if(!c){ alert('Espera a que cargue la semana.'); return; }
+  const wb = XLSX.utils.book_new();
+  const inv = c.inv, m = c.mes;
+  const resumen = [
+    {Concepto: 'Semana', Semana: tsTextoSemana(c.lunes), 'Acumulado del mes': tsTextoMes(m.desde, m.hasta)},
+    {Concepto: '$ Transferido (a fecha programa estimada)', Semana: round2(c.tot.tUSD), 'Acumulado del mes': round2(m.tot.tUSD)},
+    {Concepto: '$ Estándar MP (igual que la página principal)', Semana: round2(c.totTodo.eUSD), 'Acumulado del mes': round2(m.totTodo.eUSD)},
+    {Concepto: '$ Real MP (igual que la página principal)', Semana: round2(c.totTodo.rUSD), 'Acumulado del mes': round2(m.totTodo.rUSD)},
+    {Concepto: '$ Estándar MP de materiales que se transfieren', Semana: round2(c.tot.eUSD), 'Acumulado del mes': round2(m.tot.eUSD)},
+    {Concepto: '$ Real MP de materiales que se transfieren', Semana: round2(c.tot.rUSD), 'Acumulado del mes': round2(m.tot.rUSD)},
+    {Concepto: 'Transferido vs Estándar (+ = se transfirió de más)', Semana: round2(c.tot.difE), 'Acumulado del mes': round2(m.tot.difE)},
+    {Concepto: 'Transferido vs Real (+ = se transfirió de más)', Semana: round2(c.tot.difR), 'Acumulado del mes': round2(m.tot.difR)},
+    {Concepto: 'Producción interna: $ Real MP', Semana: round2(c.totInterno.rUSD), 'Acumulado del mes': round2(m.totInterno.rUSD)}
+  ];
+  if(!inv.sinFoto) resumen.push({Concepto: `Inventario WIP (foto BC del ${tsTextoFoto(inv.foto)})`, Semana: round2(inv.total), 'Acumulado del mes': ''});
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(resumen), 'Resumen');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(tsFamiliasExcel(c)), 'Por familia (semana)');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(tsFamiliasExcel(m)), 'Por familia (mes)');
+  const hojaSku = p => XLSX.utils.json_to_sheet([...p.principales].sort((a, b) => Math.abs(b.difR) - Math.abs(a.difR)).map(r => ({
+    SKU: r.sku, 'Descripción': r.desc, Familia: r.familia, Grupo: r.grupo, 'Transf. Cant.': round3(r.tCant), '$ Transferido': round2(r.tUSD),
+    'Est. Cant.': round3(r.eCant), '$ Estándar MP': round2(r.eUSD), 'Real Cant.': round3(r.rCant), '$ Real MP': round2(r.rUSD),
+    'Transf. vs Estándar': round2(r.difE), 'Transf. vs Real': round2(r.difR), ...(p === c ? {'En WIP (foto) $': round2(r.wip || 0)} : {})
+  })));
+  XLSX.utils.book_append_sheet(wb, hojaSku(c), 'Por SKU (semana)');
+  XLSX.utils.book_append_sheet(wb, hojaSku(m), 'Por SKU (mes)');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([...c.internos].filter(r => r.rUSD || r.eUSD).sort((a, b) => b.rUSD - a.rUSD).map(r => ({
+    SKU: r.sku, 'Descripción': r.desc, Familia: r.familia, 'Real Cant.': round3(r.rCant), '$ Real MP': round2(r.rUSD), '$ Estándar MP': round2(r.eUSD)
+  }))), 'Producción interna');
+  if(!inv.sinFoto){
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(inv.filas.map(e => ({
+      SKU: e.sku, 'Descripción': e.desc, Familia: e.familia, Grupo: e.grupo, 'Ubicación': e.ub, Cantidad: round3(e.cant), '$ Valor': round2(e.valor),
+      'Foto BC': tsTextoFoto(inv.foto)
+    }))), 'Inventario WIP');
+  }
+  XLSX.writeFile(wb, `Transferencias_semana_${c.lunes}.xlsx`);
+});
+
+document.getElementById('tsPDF').addEventListener('click', () => {
+  const c = tsCache;
+  if(!c){ alert('Espera a que cargue la semana.'); return; }
+  const {jsPDF} = window.jspdf;
+  const doc = new jsPDF({unit: 'mm', format: 'letter', orientation: 'landscape'});
+  const W = 279, PAD = 12;
+  const TXT = [28, 39, 51], MUTED = [107, 122, 137], ACC = [30, 64, 110], MALO = [209, 69, 59], BUENO = [30, 158, 106];
+  const sn = s => quitarAcentos(String(s ?? ''));
+  const mon = n => (n < 0 ? '-' : '') + '$' + Math.round(Math.abs(n)).toLocaleString('en-US');
+  const dif = n => (n > 0.5 ? '+' : (n < -0.5 ? '-' : '')) + '$' + Math.round(Math.abs(n)).toLocaleString('en-US');
+  const inv = c.inv, m = c.mes;
+  const estilo = {styles: {fontSize: 8, textColor: TXT, cellPadding: 1.6}, headStyles: {fillColor: ACC, textColor: 255}, margin: {left: PAD, right: PAD}};
+  let y = 16;
+  const titulo = (txt, sub) => {
+    if(y > 175){ doc.addPage(); y = 16; }
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...ACC);
+    doc.text(sn(txt), PAD, y);
+    doc.setFont('helvetica', 'normal');
+    if(sub){ doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text(sn(sub), PAD, y + 4.5, {maxWidth: W - 2 * PAD}); y += 4.5; }
+    y += 3;
+  };
+  const tarjetas = (p, extra) => {
+    const t = p.tot;
+    const lista = [['$ Transferido', mon(t.tUSD)], ['$ Estandar MP', mon(p.totTodo.eUSD)], ['$ Real MP', mon(p.totTodo.rUSD)],
+      ['Transf. vs Estandar', dif(t.difE)], ['Transf. vs Real', dif(t.difR)]];
+    if(extra) lista.push(extra);
+    const n = lista.length, ancho = (W - 2 * PAD - (n - 1) * 4) / n;
+    lista.forEach(([l, v, sub], i) => {
+      const x = PAD + i * (ancho + 4);
+      doc.setDrawColor(220, 226, 232); doc.roundedRect(x, y, ancho, 18, 2, 2);
+      doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text(l, x + 3, y + 6);
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(13);
+      doc.setTextColor(...(i === 3 || i === 4 ? (v.startsWith('+') ? MALO : (v.startsWith('-') ? [201, 138, 26] : BUENO)) : TXT));
+      doc.text(v, x + 3, y + 13); doc.setFont('helvetica', 'normal');
+      if(sub){ doc.setFontSize(6.5); doc.setTextColor(...MUTED); doc.text(sn(sub), x + 3, y + 16.5); }
+    });
+    y += 22;
+  };
+  const tablaFam = p => {
+    const cuerpo = p.familias.map(x => [sn(x.familia), x.n, mon(x.tUSD), mon(x.eUSD), mon(x.rUSD), dif(x.tUSD - x.eUSD), dif(x.tUSD - x.rUSD)]);
+    cuerpo.push(['Subtotal materiales que se transfieren', p.tot.n, mon(p.tot.tUSD), mon(p.tot.eUSD), mon(p.tot.rUSD), dif(p.tot.difE), dif(p.tot.difR)]);
+    cuerpo.push(['Produccion interna (no se transfiere)', p.totInterno.n, '-', mon(p.totInterno.eUSD), mon(p.totInterno.rUSD), '', '']);
+    cuerpo.push(['Total (igual que la pagina principal)', p.totTodo.n, mon(p.totTodo.tUSD), mon(p.totTodo.eUSD), mon(p.totTodo.rUSD), '', '']);
+    const nF = p.familias.length;
+    doc.autoTable({...estilo, startY: y, head: [['Familia', 'SKUs', '$ Transferido', '$ Estandar MP', '$ Real MP', 'Transf. vs Estandar', 'Transf. vs Real']], body: cuerpo,
+      didParseCell: d => {
+        if(d.section !== 'body') return;
+        if(d.row.index === nF || d.row.index === nF + 2) d.cell.styles.fontStyle = 'bold';
+        if(d.row.index === nF + 1) d.cell.styles.textColor = MUTED;
+        if((d.column.index === 5 || d.column.index === 6) && d.row.index <= nF){
+          const v = String(d.cell.raw || '');
+          if(v.startsWith('+')) d.cell.styles.textColor = MALO; else if(v.startsWith('-')) d.cell.styles.textColor = [201, 138, 26];
+        }
+      }});
+    y = doc.lastAutoTable.finalY + 7;
+  };
+
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.setTextColor(...ACC);
+  doc.text('Transferencias semanales', PAD, y);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(...MUTED);
+  doc.text(sn(`${tsTextoSemana(c.lunes)} · Estandar y Real iguales a la pagina principal`), PAD, y + 6);
+  y += 11;
+  doc.setFontSize(7.5);
+  doc.text(sn('+ = se transfirio de mas; - = se transfirio de menos. Las diferencias solo comparan materiales que se surten por transferencia; la produccion interna va aparte. El Transferido cuenta en la fecha programa estimada segun la fase (+3/+2/+1/+0 dias habiles).'), PAD, y, {maxWidth: W - 2 * PAD});
+  y += 5;
+  tarjetas(c, inv.sinFoto ? null : ['En WIP (foto BC)', mon(inv.total), 'foto del ' + tsTextoFoto(inv.foto)]);
+  titulo('Semana por familia de material');
+  tablaFam(c);
+  titulo(`Acumulado del mes: ${tsTextoMes(m.desde, m.hasta)}`, 'Programas del dia 1 del mes al viernes de la semana, con las mismas reglas.');
+  tarjetas(m, null);
+  tablaFam(m);
+  if(!inv.sinFoto){
+    titulo('Inventario en WIP', `Foto tomada en Business Central el ${tsTextoFoto(inv.foto)}. Es el inventario de ese momento${c.viernes < fechaLocalHoyISO() ? ', no el del cierre de esta semana' : ''}. Valuado a cantidad x costo unitario.`);
+    const cuerpo = inv.ubicaciones.map(u => [sn(u.ub || '(sin ubicacion)'), CENTRO_A_FASE[u.ub] != null ? 'Fase ' + CENTRO_A_FASE[u.ub] : '-', u.n, mon(u.valor)]);
+    cuerpo.push(['Total WIP', '', inv.filas.length, mon(inv.total)]);
+    doc.autoTable({...estilo, startY: y, tableWidth: 150, head: [['Ubicacion', 'Fase', 'Lineas', '$ Valor']], body: cuerpo,
+      didParseCell: d => { if(d.section === 'body' && d.row.index === cuerpo.length - 1) d.cell.styles.fontStyle = 'bold'; }});
+    y = doc.lastAutoTable.finalY + 7;
+  }
+  const top = [...c.principales].sort((a, b) => Math.abs(b.difR) - Math.abs(a.difR)).slice(0, 25);
+  if(top.length){
+    titulo('Semana: SKU con mayor diferencia (Transferido vs Real)');
+    doc.autoTable({...estilo, startY: y, head: [['SKU', 'Descripcion', 'Familia', '$ Transferido', '$ Estandar MP', '$ Real MP', 'Transf. vs Estandar', 'Transf. vs Real', 'En WIP (foto)']],
+      body: top.map(r => [sn(r.sku), sn(r.desc).slice(0, 45), sn(r.familia), mon(r.tUSD), mon(r.eUSD), mon(r.rUSD), dif(r.difE), dif(r.difR), r.wip ? mon(r.wip) : '-'])});
+  }
+  doc.save(`Transferencias_semana_${c.lunes}.pdf`);
+});
+
 
 /* ---------- Informe PDF: Balance de Transferencias vs. Consumo ---------- */
 function familiaInformeTransf(desc){
