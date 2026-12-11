@@ -314,6 +314,7 @@ select.razon.empty{border-color:var(--warn); background:#fbf0dd;}
 
     <div class="sidebar-scroll">
     <div class="sidebar-section-label">Reportes</div>
+    <button class="sidebar-btn active" id="sbCalificacion" onclick="irACalificacion()">🎯 Calificación</button>
     <button class="sidebar-btn" id="sbVistaPrograma" onclick="irAReporte(); volverASemanaPrograma(); marcarSidebarActivo('sbVistaPrograma');">📅 Vista por Programa</button>
     <button class="sidebar-btn" id="sbListaCompleta" onclick="irAReporte(); verListaCompletaProgramas(); marcarSidebarActivo('sbListaCompleta');">📋 Todos los Programas</button>
     <button class="sidebar-btn" id="sbResumenMensual" onclick="irAReporte(); verResumenMensual(); marcarSidebarActivo('sbResumenMensual');">📊 Resumen Mensual</button>
@@ -341,7 +342,7 @@ select.razon.empty{border-color:var(--warn); background:#fbf0dd;}
 </div>
 
 <!-- ===================== VIEWER ===================== -->
-<div id="tab-viewer">
+<div id="tab-viewer" class="hidden">
 
   <div id="bloque-vista-programa">
     <div id="programa-nivel-semana">
@@ -1362,6 +1363,36 @@ select.razon.empty{border-color:var(--warn); background:#fbf0dd;}
   </main>
 </div>
 
+<div id="tab-calificacion">
+  <main>
+    <div class="vp-head">
+      <div class="vp-icono" style="background:#e8f5ee;">🎯</div>
+      <div>
+        <h2>Calificación</h2>
+        <p>Calificación de 0 a 10 de Transferencias (¿se transfirió lo que necesitaba el programa?) y de Consumo (¿qué tan cerca estuvo el real del estándar?), por semana o por mes y por área.</p>
+      </div>
+    </div>
+    <div class="vp-filtros">
+      <div class="vp-campo"><label>Periodo</label><select id="cfModo"><option value="semana">Semana</option><option value="mes">Mes</option></select></div>
+      <button class="date-arrow" id="cfPrev">‹</button>
+      <div class="date-display" id="cfPeriodo" style="font-size:15px; min-width:230px; text-align:center;">—</div>
+      <button class="date-arrow" id="cfNext">›</button>
+    </div>
+    <div id="cfAviso"></div>
+    <div class="vp-kpis" id="cfKpis"></div>
+    <div class="field-hint" id="cfInfo" style="margin:-4px 0 14px; line-height:1.6;"></div>
+    <div class="vp-card">
+      <div class="vp-card-head"><h3>🏭 Por área</h3><span class="vp-cuenta" id="cfCuenta"></span><span class="vp-der field-hint" style="margin:0;">9 a 10 verde · 8 a 8.9 ámbar · menos de 8 rojo</span></div>
+      <div class="table-scroll" style="height:auto; max-height:65vh;">
+        <table>
+          <thead><tr><th>Área</th><th>Fase</th><th style="text-align:right;">Transf.</th><th style="text-align:right;">% transferido</th><th style="text-align:right;">Necesidad $</th><th style="text-align:right;">A tiempo $</th><th style="text-align:right;">Tarde $</th><th style="text-align:right;">No transf. $</th><th style="text-align:right;">De más $</th><th style="text-align:right;">Consumo</th><th style="text-align:right;">$ Estándar MP</th><th style="text-align:right;">Sobre $</th><th style="text-align:right;">Sub $</th><th style="text-align:right;">Desviación</th></tr></thead>
+          <tbody id="cfTbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+</div>
+
 <div id="tab-centros" class="hidden">
   <main>
     <div style="display:flex; align-items:center; gap:12px; margin-bottom:14px; flex-wrap:wrap;">
@@ -1810,7 +1841,7 @@ function marcarSidebarActivo(id){
   const btn = document.getElementById(id);
   if(btn) btn.classList.add('active');
 }
-const TABS_APP = ['tab-viewer','tab-admin','tab-minuta','tab-transferencias','tab-centros','tab-bitacora','tab-cambios','tab-consumoCero','tab-transfSemana'];
+const TABS_APP = ['tab-viewer','tab-admin','tab-minuta','tab-transferencias','tab-centros','tab-bitacora','tab-cambios','tab-consumoCero','tab-transfSemana','tab-calificacion'];
 function mostrarTab(id){
   TABS_APP.forEach(t=> document.getElementById(t).classList.toggle('hidden', t !== id));
 }
@@ -2999,6 +3030,210 @@ document.getElementById('tsPDF').addEventListener('click', () => {
   doc.save(`Transferencias_semana_${c.lunes}.pdf`);
 });
 
+
+/* ============================================================
+   CALIFICACIÓN 0-10 (PRUEBA) — tab-calificacion
+   Ver docs/Propuesta_Calificacion_Semanal.md. Se calcula al vuelo (nada se guarda).
+   - Transferencias: % del $ que necesita el programa (cantidad esperada × costo, por SKU + área)
+     cubierto con transferencias hechas antes del límite de su fase (FIFO por SKU + área).
+     Calificación = % transferido / 10. Necesidades cuyo límite aún no pasa no cuentan.
+   - Consumo: (Sobre + 0.5 × Sub) / Estándar, línea por línea, OPs al 100 % de Avance, sin real = 0,
+     sin OPM/OPP. Calificación = (100 − desviación %) / 10.
+   ============================================================ */
+let cfModo = 'semana', cfFecha = null, cfCache = null;
+const cfDiasCache = new Map();
+const CF_UMBRAL_T_10 = 1.00, CF_UMBRAL_T_0 = 0, /* calificación = % transferido / 10 */ CF_PESO_SUB = 0.5, CF_PUNTOS_POR_PCT = 0.1, /* calificación = (100 − desviación %) / 10 */ CF_VENTANA_DIAS = 7, CF_VENTANA_TARDE = 15;
+function cfCalifTransf(pct){ if(pct == null) return null; if(pct >= CF_UMBRAL_T_10) return 10; if(pct <= CF_UMBRAL_T_0) return 0; return (pct - CF_UMBRAL_T_0) / (CF_UMBRAL_T_10 - CF_UMBRAL_T_0) * 10; }
+function cfCalifConsumo(dev){ if(dev == null) return null; return Math.max(0, 10 - dev * 100 * CF_PUNTOS_POR_PCT); }
+function cfColor(c){ return c == null ? 'var(--muted)' : (c >= 9 ? '#1e9e6a' : (c >= 8 ? '#c98a1a' : '#d1453b')); }
+function cfTxt(c){ return c == null ? '—' : (Math.round(c * 10) / 10).toFixed(1); }
+function cfPct(x){ return x == null ? '—' : (x * 100).toFixed(1) + '%'; }
+async function cfLineasDia(d){
+  if(!cfDiasCache.has(d)) cfDiasCache.set(d, await construirProgramaDia(d));
+  return cfDiasCache.get(d);
+}
+function cfRango(){
+  if(cfModo === 'mes'){ const ym = cfFecha.slice(0, 7); return {desde: ym + '-01', hasta: ultimoDiaDeMesISO(ym)}; }
+  const l = lunesDeSemana(cfFecha); return {desde: l, hasta: sumarDiasISO(l, 4)};
+}
+function cfTextoPeriodo(){
+  const {desde} = cfRango();
+  if(cfModo === 'mes'){ const [y, m] = desde.split('-').map(Number); return `${MESES_TRANSF[m - 1]} ${y}`; }
+  return tsTextoSemana(desde);
+}
+
+async function irACalificacion(){
+  mostrarTab('tab-calificacion');
+  marcarSidebarActivo('sbCalificacion');
+  if(!cfFecha) cfFecha = fechaLocalHoyISO();
+  await cargarCalificacion();
+}
+
+async function cargarCalificacion(){
+  document.getElementById('cfPeriodo').textContent = cfTextoPeriodo();
+  document.getElementById('cfModo').value = cfModo;
+  document.getElementById('cfKpis').innerHTML = '';
+  document.getElementById('cfTbody').innerHTML = '<tr><td colspan="14" class="vp-vacio">Calculando...</td></tr>';
+  try{
+    if(!Object.keys(ESTANDARES_OP).length) await refrescarDatosPrograma();
+    await cargarTransferenciasDesdeDB();
+    cfDiasCache.clear();
+    const {desde, hasta} = cfRango();
+    const llave = cfModo + cfFecha;
+    const t = await calcularCalifTransferencias(desde, hasta);
+    const c = await calcularCalifConsumo(desde, hasta);
+    if(llave !== cfModo + cfFecha) return; // el usuario ya cambió de periodo
+    cfCache = {desde, hasta, t, c};
+    renderCalificacion();
+  }catch(e){
+    console.error('cargarCalificacion', e);
+    document.getElementById('cfTbody').innerHTML = `<tr><td colspan="14" style="color:var(--bad); padding:16px;">No se pudo calcular: ${escHTMLTransf(e.message || e)}</td></tr>`;
+  }
+}
+
+async function calcularCalifTransferencias(desde, hasta){
+  const hoy = fechaLocalHoyISO();
+  const transferibles = new Set();
+  Object.values(TRANSFERENCIAS_DIA).forEach(fs => fs.forEach(f => transferibles.add(f.sku)));
+  // Necesidades: programas del periodo y 2 semanas antes y después, para que el FIFO
+  // reparta bien las transferencias que eran para otros programas.
+  const iniVentana = sumarDiasISO(desde, -14), finVentana = sumarDiasISO(hasta, 14);
+  const pools = {};
+  const pool = k => pools[k] || (pools[k] = {necesidades: [], transf: []});
+  const noEvaluado = {usd: 0};
+  for(let d = iniVentana; d <= finVentana; d = sumarDiasISO(d, 1)){
+    const lineas = await cfLineasDia(d);
+    const enPeriodo = d >= desde && d <= hasta;
+    lineas.forEach(l => {
+      const sku = String(l.noComponente).trim();
+      if(!transferibles.has(sku)) return; // producción interna: no se transfiere
+      const std = ESTANDARES_OP[l.noOP + '__' + l.noComponente];
+      const cant = std ? Number(std.cantidadEsperada) || 0 : l.cantidadEstandar;
+      const cu = std ? Number(std.costoUnitario) || 0 : (l.costoUnitarioEstandar || 0);
+      if(cant <= 0) return;
+      if(l.ruta === 'MULTIPLE' || l.fase == null){ if(enPeriodo) noEvaluado.usd += cant * cu; return; }
+      pool(sku + '|' + l.ruta).necesidades.push({fecha: d, limite: l.fechaEsperada, cant, cu, enPeriodo, ruta: l.ruta, fase: l.fase});
+    });
+  }
+  const iniTransf = sumarDiasISO(iniVentana, -7);
+  Object.entries(TRANSFERENCIAS_DIA).forEach(([fecha, filas]) => {
+    if(fecha < iniTransf) return;
+    filas.forEach(f => {
+      if(SKUS_EXCLUIDOS.has(f.sku) || CENTRO_A_FASE[f.ub] == null || !(f.cant > 0)) return;
+      const k = f.sku + '|' + f.ub;
+      if(pools[k]) pools[k].transf.push({fecha, resto: f.cant, cu: f.costo / f.cant, ub: f.ub});
+      // Transferencias a un área sin necesidad en la ventana = de más (si caen en el periodo)
+      else if(fecha >= desde && fecha <= hasta) pool(k).transf.push({fecha, resto: f.cant, cu: f.costo / f.cant, ub: f.ub});
+    });
+  });
+  const areas = {};
+  const area = (ub, fase) => areas[ub] || (areas[ub] = {ub, fase, necesidad: 0, aTiempo: 0, tarde: 0, noTransf: 0, pendiente: 0, deMas: 0});
+  // Cruce en dos pasadas con ventana de CF_VENTANA_DIAS días naturales, para que un faltante
+  // viejo no "se coma" las transferencias de programas nuevos:
+  //  1) A tiempo: transferencias con fecha entre (límite − ventana) y el límite.
+  //  2) Tarde: lo que quedó, con transferencias después del límite y hasta (límite + ventana).
+  Object.values(pools).forEach(p => {
+    p.necesidades.sort((a, b) => a.limite < b.limite ? -1 : (a.limite > b.limite ? 1 : 0));
+    p.transf.sort((a, b) => a.fecha < b.fecha ? -1 : 1);
+    p.necesidades.forEach(n => { n.rem = n.cant; n.ok = 0; n.tarde = 0; });
+    const cubrir = (n, desdeF, hastaF, campo) => {
+      for(const t of p.transf){
+        if(n.rem <= 1e-9) break;
+        if(t.resto <= 1e-9 || t.fecha < desdeF || t.fecha > hastaF) continue;
+        const q = Math.min(n.rem, t.resto);
+        n[campo] += q; n.rem -= q; t.resto -= q;
+      }
+    };
+    p.necesidades.forEach(n => cubrir(n, sumarDiasISO(n.limite, -CF_VENTANA_DIAS), n.limite, 'ok'));
+    p.necesidades.forEach(n => cubrir(n, sumarDiasISO(n.limite, 1), sumarDiasISO(n.limite, CF_VENTANA_TARDE), 'tarde'));
+    p.necesidades.forEach(n => {
+      if(!n.enPeriodo) return;
+      const a = area(n.ruta, n.fase);
+      if(n.limite < hoy){ // si el límite es hoy o después, aún no se califica
+        a.necesidad += n.cant * n.cu; a.aTiempo += n.ok * n.cu; a.tarde += n.tarde * n.cu; a.noTransf += n.rem * n.cu;
+      } else a.pendiente += n.cant * n.cu;
+    });
+    p.transf.forEach(t => { if(t.resto > 1e-9 && t.fecha >= desde && t.fecha <= hasta) area(t.ub, CENTRO_A_FASE[t.ub]).deMas += t.resto * t.cu; });
+  });
+  const tot = Object.values(areas).reduce((s, a) => { ['necesidad', 'aTiempo', 'tarde', 'noTransf', 'pendiente', 'deMas'].forEach(k => s[k] += a[k]); return s; },
+    {necesidad: 0, aTiempo: 0, tarde: 0, noTransf: 0, pendiente: 0, deMas: 0});
+  const fin = x => { x.pct = x.necesidad > 0.5 ? (x.aTiempo + x.tarde) / x.necesidad : null; /* lo que se transfirió, a tiempo o tarde */ x.calif = cfCalifTransf(x.pct); return x; };
+  Object.values(areas).forEach(fin); fin(tot);
+  const primeraTransf = Object.keys(TRANSFERENCIAS_DIA).sort()[0] || null;
+  return {areas, tot, noEvaluado, primeraTransf, faltanDatos: !primeraTransf || primeraTransf > sumarDiasISO(desde, -7)};
+}
+
+async function calcularCalifConsumo(desde, hasta){
+  const areas = {};
+  const area = ub => areas[ub] || (areas[ub] = {ub, fase: CENTRO_A_FASE[ub], estandar: 0, real: 0, sobre: 0, sub: 0, lineas: 0});
+  const fuera = {opsNo100: new Set(), usdNo100: 0};
+  for(let d = desde; d <= hasta; d = sumarDiasISO(d, 1)){
+    const lineas = await cfLineasDia(d);
+    lineas.forEach(l => {
+      if(l.cantidadReal === 0 || esOPExcluidaDelFiltroAvance(l.noOP)) return;
+      const av = AVANCE_OP[safeDocId(l.noOP)] || AVANCE_OP[l.noOP] || null;
+      const al100 = (av && av.cant > 0 && av.cantTerminada >= av.cant) || l.estado === 'Terminada';
+      if(!al100){ fuera.opsNo100.add(l.noOP); fuera.usdNo100 += l.estandarUSD; return; }
+      const a = area(l.ruta || '(sin ruta)');
+      const dif = l.realUSD - l.estandarUSD;
+      a.estandar += l.estandarUSD; a.real += l.realUSD; a.lineas++;
+      if(dif > 0.5) a.sobre += dif; else if(dif < -0.5) a.sub += -dif;
+    });
+  }
+  const tot = Object.values(areas).reduce((s, a) => { ['estandar', 'real', 'sobre', 'sub', 'lineas'].forEach(k => s[k] += a[k]); return s; }, {estandar: 0, real: 0, sobre: 0, sub: 0, lineas: 0});
+  const fin = x => { x.dev = x.estandar > 0.5 ? (x.sobre + CF_PESO_SUB * x.sub) / x.estandar : null; x.calif = cfCalifConsumo(x.dev); return x; };
+  Object.values(areas).forEach(fin); fin(tot);
+  return {areas, tot, fuera};
+}
+
+function renderCalificacion(){
+  const z = cfCache;
+  if(!z) return;
+  const T = z.t.tot, C = z.c.tot;
+  const general = (T.calif != null && C.calif != null) ? (T.calif + C.calif) / 2 : (T.calif != null ? T.calif : C.calif);
+  const hoy = fechaLocalHoyISO();
+  const preliminar = z.hasta >= hoy;
+  const tarjeta = (titulo, c, sub) => `<div class="vp-kpi" style="--kpi-color:${cfColor(c)};"><div class="vp-kpi-label">${titulo}</div>
+    <div class="vp-kpi-valor" style="color:${cfColor(c)}; font-size:40px;">${cfTxt(c)}</div><div class="vp-kpi-sub">${sub}</div></div>`;
+  document.getElementById('cfKpis').innerHTML =
+    tarjeta('🎯 General', general, 'promedio de las dos calificaciones') +
+    tarjeta('🚚 Transferencias', T.calif, `${cfPct(T.pct)} transferido · ${cfPct(T.necesidad > 0.5 ? T.aTiempo / T.necesidad : null)} a tiempo`) +
+    tarjeta('🔧 Consumo', C.calif, `desviación ${cfPct(C.dev)} · sobre ${fmtMoney(C.sobre)} · sub ${fmtMoney(C.sub)}`);
+  document.getElementById('cfAviso').innerHTML = (z.t.faltanDatos ? `<div class="status-msg err" style="margin-bottom:8px;">⚠ Las transferencias cargadas empiezan el ${z.t.primeraTransf || '—'}; para calificar este periodo se necesitan desde el ${sumarDiasISO(z.desde, -7)}. La calificación de Transferencias sale baja por falta de datos.</div>` : '') + (preliminar ? `<div class="status-msg info" style="margin-bottom:8px;">Periodo en curso: calificación <strong>preliminar</strong>. Puede cambiar conforme se transfiere, se consume y se termina de producir.</div>` : '');
+  document.getElementById('cfInfo').innerHTML =
+    `<strong>Transferencias:</strong> % del $ que necesitaba el programa (cantidad esperada × costo) que sí se transfirió, a tiempo o tarde (hasta ${CF_VENTANA_TARDE} días después del límite de su fase), cruzando por SKU + área. Se califica cuando ya pasó el límite (F1 3, F2 2, F3 1, F4 0 días hábiles antes del programa). ` +
+    `Calificación = % transferido / 10 (cada 10% sin transferir resta 1 punto). ` +
+    `Aún no vence (no cuenta): ${fmtMoney(T.pendiente)}. De más: ${fmtMoney(T.deMas)}. Sin área única (MULTIPLE / sin fase, no evaluado): ${fmtMoney(z.t.noEvaluado.usd)}.<br>` +
+    `<strong>Consumo:</strong> (sobreconsumo + ${CF_PESO_SUB} × subconsumo) / estándar, línea por línea, solo OPs al 100% de Avance, sin líneas en 0 ni OPM/OPP. Calificación = (100 − desviación %) / 10 (cada 10% de desviación resta 1 punto). ` +
+    `Estándar ${fmtMoney(C.estandar)} · Real ${fmtMoney(C.real)}. Fuera por no estar al 100%: ${z.c.fuera.opsNo100.size} OP(s), ${fmtMoney(z.c.fuera.usdNo100)} de estándar.`;
+  // Tabla por área
+  const nombres = [...new Set([...Object.keys(z.t.areas), ...Object.keys(z.c.areas)])];
+  const faseDe = ub => CENTRO_A_FASE[ub] != null ? CENTRO_A_FASE[ub] : 9;
+  nombres.sort((a, b) => faseDe(a) - faseDe(b) || a.localeCompare(b));
+  const celdaC = c => `<td class="num" style="font-weight:700; color:${cfColor(c)};"${c == null ? '' : ` data-orden="${c}"`}>${cfTxt(c)}</td>`;
+  const fila = (ub, t, c, total) => `<tr class="${total ? 'fila-total' : ''}">
+    <td>${total ? '<strong>Total</strong>' : escHTMLTransf(ub)}</td><td>${total ? '' : (CENTRO_A_FASE[ub] != null ? 'F' + CENTRO_A_FASE[ub] : '—')}</td>
+    ${celdaC(t && t.calif)}<td class="num">${t ? cfPct(t.pct) : '—'}</td><td class="num">${t ? fmtMoney(t.necesidad) : '—'}</td>
+    <td class="num">${t ? fmtMoney(t.aTiempo) : '—'}</td><td class="num" style="color:var(--warn);">${t ? fmtMoney(t.tarde) : '—'}</td>
+    <td class="num" style="color:var(--bad);">${t ? fmtMoney(t.noTransf) : '—'}</td><td class="num" style="color:var(--muted);">${t ? fmtMoney(t.deMas) : '—'}</td>
+    ${celdaC(c && c.calif)}<td class="num">${c ? fmtMoney(c.estandar) : '—'}</td><td class="num" style="color:var(--bad);">${c ? fmtMoney(c.sobre) : '—'}</td>
+    <td class="num" style="color:var(--good);">${c ? fmtMoney(c.sub) : '—'}</td><td class="num">${c ? cfPct(c.dev) : '—'}</td></tr>`;
+  document.getElementById('cfTbody').innerHTML = nombres.length
+    ? nombres.map(ub => fila(ub, z.t.areas[ub], z.c.areas[ub], false)).join('') + fila('', T, C, true)
+    : '<tr><td colspan="14" class="vp-vacio">Sin programas en este periodo.</td></tr>';
+  document.getElementById('cfCuenta').textContent = `${nombres.length} área(s)`;
+}
+
+document.getElementById('cfModo').addEventListener('change', e => { cfModo = e.target.value; cargarCalificacion(); });
+document.getElementById('cfPrev').addEventListener('click', () => {
+  cfFecha = cfModo === 'mes' ? sumarDiasISO(cfRango().desde, -1) : sumarDiasISO(lunesDeSemana(cfFecha), -7);
+  cargarCalificacion();
+});
+document.getElementById('cfNext').addEventListener('click', () => {
+  const sig = cfModo === 'mes' ? sumarDiasISO(cfRango().hasta, 1) : sumarDiasISO(lunesDeSemana(cfFecha), 7);
+  if(sig > fechaLocalHoyISO()) return;
+  cfFecha = sig; cargarCalificacion();
+});
 
 /* ---------- Informe PDF: Balance de Transferencias vs. Consumo ---------- */
 function familiaInformeTransf(desc){
@@ -8397,6 +8632,9 @@ document.getElementById('btnExportProgramaFase').addEventListener('click', ()=>{
 
 (async function init(){
   if(USE_LOCAL) document.getElementById('localModeBanner').classList.remove('hidden');
+  // La app siempre abre en Calificación (decisión del dueño, 2026-12-11).
+  mostrarTab('tab-calificacion'); marcarSidebarActivo('sbCalificacion');
+  document.getElementById('cfTbody').innerHTML = '<tr><td colspan="14" class="vp-vacio">Cargando datos...</td></tr>';
   await cargarFasesDesdeDB();
   await cargarRazonesDesdeDB();
   await cargarExcepcionesDesdeDB();
@@ -8417,6 +8655,7 @@ document.getElementById('btnExportProgramaFase').addEventListener('click', ()=>{
   const ahoraInit = new Date();
   document.getElementById('ultimaActualizacionInfo').textContent = `Datos cargados al abrir: ${ahoraInit.toLocaleDateString('es-MX')} ${ahoraInit.toLocaleTimeString('es-MX', {hour:'2-digit', minute:'2-digit', second:'2-digit'})} (${Object.keys(ESTANDARES_OP).length} líneas de Estándares en catálogo) — dale a "Actualizar Datos" si subiste algo nuevo desde otra pestaña.`;
   renderSemanaPrograma();
+  irACalificacion();
 })();
 
 /* ============================================================
