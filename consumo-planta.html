@@ -315,6 +315,7 @@ select.razon.empty{border-color:var(--warn); background:#fbf0dd;}
     <div class="sidebar-scroll">
     <div class="sidebar-section-label">Reportes</div>
     <button class="sidebar-btn active" id="sbCalificacion" onclick="irACalificacion()">🎯 Calificación</button>
+    <button class="sidebar-btn" id="sbResultados" onclick="irAResultados()">📈 Reporte de Resultados</button>
     <button class="sidebar-btn" id="sbVistaPrograma" onclick="irAReporte(); volverASemanaPrograma(); marcarSidebarActivo('sbVistaPrograma');">📅 Vista por Programa</button>
     <button class="sidebar-btn" id="sbListaCompleta" onclick="irAReporte(); verListaCompletaProgramas(); marcarSidebarActivo('sbListaCompleta');">📋 Todos los Programas</button>
     <button class="sidebar-btn" id="sbResumenMensual" onclick="irAReporte(); verResumenMensual(); marcarSidebarActivo('sbResumenMensual');">📊 Resumen Mensual</button>
@@ -1393,6 +1394,24 @@ select.razon.empty{border-color:var(--warn); background:#fbf0dd;}
   </main>
 </div>
 
+<div id="tab-resultados" class="hidden">
+  <main>
+    <div class="vp-head">
+      <div class="vp-icono" style="background:#e8eef7;">📈</div>
+      <div>
+        <h2>Reporte de Resultados</h2>
+        <p>Resumen de todos los meses desde julio 2026: costos (estándar, real, gasto y ahorro), calificaciones, consumos en 0 y qué falta por mejorar. Se calcula solo con los datos más recientes cada vez que entras.</p>
+      </div>
+      <div style="margin-left:auto; display:flex; gap:8px; align-items:center;">
+        <button class="btn" id="rrActualizar" style="min-height:36px;">🔄 Recalcular</button>
+        <button class="btn" id="rrPDF" style="min-height:36px;">📄 Descargar PDF</button>
+      </div>
+    </div>
+    <div id="rrEstado" class="field-hint" style="margin-bottom:10px;"></div>
+    <div id="rrContenido"></div>
+  </main>
+</div>
+
 <div id="tab-centros" class="hidden">
   <main>
     <div style="display:flex; align-items:center; gap:12px; margin-bottom:14px; flex-wrap:wrap;">
@@ -1841,7 +1860,7 @@ function marcarSidebarActivo(id){
   const btn = document.getElementById(id);
   if(btn) btn.classList.add('active');
 }
-const TABS_APP = ['tab-viewer','tab-admin','tab-minuta','tab-transferencias','tab-centros','tab-bitacora','tab-cambios','tab-consumoCero','tab-transfSemana','tab-calificacion'];
+const TABS_APP = ['tab-viewer','tab-admin','tab-minuta','tab-transferencias','tab-centros','tab-bitacora','tab-cambios','tab-consumoCero','tab-transfSemana','tab-calificacion','tab-resultados'];
 function mostrarTab(id){
   TABS_APP.forEach(t=> document.getElementById(t).classList.toggle('hidden', t !== id));
 }
@@ -3234,6 +3253,331 @@ document.getElementById('cfNext').addEventListener('click', () => {
   if(sig > fechaLocalHoyISO()) return;
   cfFecha = sig; cargarCalificacion();
 });
+
+/* ============================================================
+   📈 REPORTE DE RESULTADOS (2026-12-14)
+   Todos los meses desde RR_INICIO hasta hoy, calculado al vuelo:
+   - Costos (reglas del Reporte Avance: sin real = 0 ni OPM/OPP; Gasto/Ahorro línea por línea, ±0.5).
+   - Calificación Consumo y Transferencias (mismas funciones de 🎯 Calificación); Transferencias
+     solo desde RR_INICIO_TRANSF (antes no se tenían completas). Global del mes = promedio de las dos.
+   - Consumo en 0: estándar de líneas con consumo en 0 en OPs con estado Terminada en BC.
+   ============================================================ */
+const RR_INICIO = '2026-07', RR_INICIO_TRANSF = '2026-11';
+let rrCache = null, rrCalculando = false;
+
+async function irAResultados(){
+  mostrarTab('tab-resultados');
+  marcarSidebarActivo('sbResultados');
+  // Se recalcula solo si el cálculo tiene más de 30 minutos (los datos de BC cambian cada 15).
+  if(rrCache && Date.now() - rrCache.generado.getTime() < 30 * 60 * 1000) renderResultados(); else { rrCache = null; await cargarResultados(); }
+}
+
+function rrMeses(){
+  const hoy = fechaLocalHoyISO(), out = [];
+  let ym = RR_INICIO;
+  while(ym <= hoy.slice(0, 7)){
+    out.push(ym);
+    const [y, m] = ym.split('-').map(Number);
+    ym = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+  }
+  return out;
+}
+
+async function cargarResultados(){
+  if(rrCalculando) return;
+  rrCalculando = true;
+  const estado = document.getElementById('rrEstado');
+  document.getElementById('rrContenido').innerHTML = '<div class="vp-vacio" style="padding:30px;">Calculando el reporte... (tarda alrededor de un minuto)</div>';
+  try{
+    if(!Object.keys(ESTANDARES_OP).length) await refrescarDatosPrograma();
+    await cargarTransferenciasDesdeDB();
+    cfDiasCache.clear();
+    const hoy = fechaLocalHoyISO();
+    const meses = [], cero = {sku: {}, fam: {}, resp: {}};
+    for(const ym of rrMeses()){
+      const desde = ym + '-01', fin = ultimoDiaDeMesISO(ym), hasta = fin < hoy ? fin : hoy;
+      estado.textContent = `Calculando ${rrNombreMes(ym)}...`;
+      const m = {ym, desde, hasta, enCurso: fin >= hoy, est: 0, real: 0, gasto: 0, ahorro: 0, cero: 0, ceroLineas: 0};
+      for(let d = desde; d <= hasta; d = sumarDiasISO(d, 1)){
+        const lineas = await cfLineasDia(d);
+        lineas.forEach(l => {
+          if(l.consumoCero && l.estado === 'Terminada'){
+            m.cero += l.estandarUSD; m.ceroLineas++;
+            const sku = String(l.noComponente).trim();
+            const s = cero.sku[sku] || (cero.sku[sku] = {sku, desc: l.descripcion, usd: 0, ops: new Set()});
+            s.usd += l.estandarUSD; s.ops.add(l.noOP);
+            const f = familiaMaterialAcum(l.descripcion); cero.fam[f] = (cero.fam[f] || 0) + l.estandarUSD;
+            const r = responsableMaterial(l.descripcion); cero.resp[r] = (cero.resp[r] || 0) + l.estandarUSD;
+          }
+          if(l.cantidadReal === 0 || esOPExcluidaDelFiltroAvance(l.noOP)) return;
+          m.est += l.estandarUSD; m.real += l.realUSD;
+          const dif = l.realUSD - l.estandarUSD;
+          if(dif > 0.5) m.gasto += dif; else if(dif < -0.5) m.ahorro += -dif;
+        });
+      }
+      const c = await calcularCalifConsumo(desde, hasta);
+      m.califConsumo = c.tot.calif; m.dev = c.tot.dev;
+      if(ym >= RR_INICIO_TRANSF){
+        const t = await calcularCalifTransferencias(desde, hasta);
+        m.califTransf = t.tot.calif; m.pctTransf = t.tot.pct; m.noTransf = t.tot.noTransf;
+      }
+      m.global = m.califTransf != null && m.califConsumo != null ? (m.califTransf + m.califConsumo) / 2 : m.califConsumo;
+      meses.push(m);
+      // Libera los días que ya no se usan (las transferencias miran 14 días atrás)
+      for(const k of [...cfDiasCache.keys()]) if(k < sumarDiasISO(hasta, -20)) cfDiasCache.delete(k);
+    }
+    rrCache = {meses, cero, generado: new Date()};
+    estado.textContent = '';
+    renderResultados();
+  }catch(e){
+    console.error('cargarResultados', e);
+    estado.textContent = '';
+    document.getElementById('rrContenido').innerHTML = `<div class="status-msg err">No se pudo calcular: ${escHTMLTransf(e.message || e)}</div>`;
+  }finally{ rrCalculando = false; }
+}
+
+function rrNombreMes(ym){ const [y, m] = ym.split('-').map(Number); return `${MESES_TRANSF[m - 1]} ${y}`; }
+function rrEtiquetaMes(m){ const n = MESES_TRANSF[Number(m.ym.slice(5)) - 1]; return m.enCurso ? `${n} (al ${Number(m.hasta.slice(8))})` : n; }
+function rrPromedio(xs){ const v = xs.filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; }
+
+// Todo lo que muestran la pantalla y el PDF sale de aquí, para que digan lo mismo.
+function rrResumen(){
+  const z = rrCache, M = z.meses;
+  const califConsumo = rrPromedio(M.map(m => m.califConsumo));
+  const califTransf = rrPromedio(M.map(m => m.califTransf));
+  const global = califTransf != null && califConsumo != null ? (califConsumo + califTransf) / 2 : califConsumo;
+  const devs = M.map(m => m.dev).filter(x => x != null);
+  const conTransf = M.filter(m => m.pctTransf != null);
+  const ceroTot = M.reduce((s, m) => s + m.cero, 0), ceroLineas = M.reduce((s, m) => s + m.ceroLineas, 0);
+  const fam = Object.entries(z.cero.fam).sort((a, b) => b[1] - a[1]);
+  const resp = Object.entries(z.cero.resp).sort((a, b) => b[1] - a[1]);
+  const top = Object.values(z.cero.sku).sort((a, b) => b.usd - a.usd).slice(0, 6);
+  const nSku = Object.keys(z.cero.sku).length;
+  const primerMes = rrNombreMes(M[0].ym).split(' ')[0].toLowerCase(), ultimo = M[M.length - 1];
+  const periodo = `${primerMes} a ${rrNombreMes(ultimo.ym).split(' ')[0].toLowerCase()} ${ultimo.ym.slice(0, 4)}${ultimo.enCurso ? ` (al ${Number(ultimo.hasta.slice(8))})` : ''}`;
+  const cerrados = M.filter(m => !m.enCurso);
+  const ultCerrado = cerrados[cerrados.length - 1], penCerrado = cerrados[cerrados.length - 2];
+  const ultTransf = [...conTransf].reverse().find(m => !m.enCurso) || conTransf[conTransf.length - 1];
+  const fmtP = x => x == null ? '—' : (x * 100).toFixed(1) + ' %';
+  const balTxt = m => { const b = m.real - m.est; return Math.abs(b) <= 0.5 ? 'Sin diferencia' : `${b > 0 ? 'Gasto' : 'Ahorro'} ${fmtMoney(Math.abs(b))}`; };
+  const textos = {
+    intro: 'Nuestro trabajo es que los números sean reales, completos y a tiempo, para que cada área tome decisiones con datos ciertos. No generamos el gasto ni el ahorro: los medimos y los hacemos visibles. El reto principal son los consumos en 0 por falta de inventario digital, porque esconden el consumo real.',
+    hecho: [
+      ['Aplicativo de consumo contra estándar:', 'vistas diaria, semanal y mensual, Reporte Avance Producción y costos por centro de trabajo.'],
+      ['Justificaciones por línea', 'con responsables por material (Stephany e Ismael) y pantalla de Materiales con Consumo en 0.'],
+      ['Conexión automática con Business Central (desde el 27-nov):', 'estándares, avance, transferencias e inventario WIP se actualizan cada 15 minutos, sin subir archivos.'],
+      ['Registro de cambios en OPs', '(fechas, cantidades, materiales) y OPs en su fecha real.'],
+      ['Transferencias semanales y Calificación', 'semanal y mensual por área; este reporte se arma solo con los datos del día.']
+    ],
+    mejora: [
+      ['Datos automáticos y al día:', 'antes se subían archivos a mano; desde el 27-nov la información llega sola de Business Central cada 15 minutos.'],
+      ['Datos más ciertos:', 'las OPs aparecen en su fecha real, los cambios de BC quedan registrados y cada desviación puede llevar su razón y su responsable.'],
+      ['Más cosas visibles:', `hoy se miden las transferencias (${conTransf.map(m => `${fmtP(m.pctTransf)} en ${MESES_TRANSF[Number(m.ym.slice(5)) - 1].toLowerCase()}`).join(', ') || 'sin datos aún'}) y se tiene cuantificado el consumo en 0 (${fmtMoney(ceroTot)}), que antes no se veía.`]
+    ],
+    planta: `Lo que muestran los datos de planta: ${M.map(m => `${MESES_TRANSF[Number(m.ym.slice(5)) - 1].toLowerCase()} ${balTxt(m).toLowerCase()}`).join('; ')}. La desviación ha estado entre ${devs.length ? (Math.min(...devs) * 100).toFixed(1) : '—'} % y ${devs.length ? (Math.max(...devs) * 100).toFixed(1) : '—'} %. Son resultados de la operación; nuestro papel es medirlos con precisión.`,
+    ceroTitulo: `1. Consumos en 0 por falta de inventario digital: ${fmtMoney(ceroTot)} en ${ceroLineas.toLocaleString('es-MX')} líneas de OPs ya terminadas.`,
+    ceroCuerpo: 'Algunas listas de materiales no coinciden con lo que de verdad se usa. Eso genera descuentos falsos del inventario digital: el sistema saca material que no se usó. Cuando la OP que sí lo necesita intenta consumirlo, ya no hay existencia en el sistema y la línea se queda en 0.',
+    ceroNota: `Solo OPs con estado Terminada en Business Central.${ultimo.enCurso ? ` ${MESES_TRANSF[Number(ultimo.ym.slice(5)) - 1]} va a subir conforme se terminen las OPs del mes.` : ''}${ultCerrado && penCerrado && penCerrado.cero > 0 ? ` ${MESES_TRANSF[Number(ultCerrado.ym.slice(5)) - 1]} ${ultCerrado.cero >= penCerrado.cero ? 'sube' : 'baja'} ${Math.abs((ultCerrado.cero / penCerrado.cero - 1) * 100).toFixed(0)} % contra ${MESES_TRANSF[Number(penCerrado.ym.slice(5)) - 1].toLowerCase()}.` : ''}`,
+    ceroResp: `Por responsable: ${resp.map(([k, v]) => `${k} ${fmtMoney(v)}`).join(' · ')}. Son ${nSku} materiales distintos.`,
+    ceroEmpezar: top.length ? `Por dónde empezar: ${top[0].desc.trim().toLowerCase()} queda en 0 en ${top[0].ops.size} OPs (${fmtMoney(top[0].usd)}). Cuando un material se repite en 0 en muchas OPs no es un error suelto: es una lista de materiales mal definida que se repite en cada OP. Corregir los ${Math.min(top.length, 6)} materiales de la tabla resuelve ${fmtMoney(top.reduce((s, x) => s + x.usd, 0))}.` : '',
+    modelos: ['2. Estándares de modelos nuevos:', 'hay que revisar mejor los datos de los modelos nuevos. En ellos se registran variaciones, sobre todo en maderas, entre lo que se usa en realidad y la cantidad estándar que define Ingeniería. Validar la lista de materiales en las primeras OPs de cada modelo nuevo evita que la diferencia se repita en las siguientes.'],
+    transf: ['3. Transferencias:', ultTransf ? `en ${MESES_TRANSF[Number(ultTransf.ym.slice(5)) - 1].toLowerCase()} se transfirió el ${fmtP(ultTransf.pctTransf)} de lo que pedía el programa (faltaron ${fmtMoney(ultTransf.noTransf)}). Además, algunas áreas reciben su material en otra ubicación (por ejemplo, LASER en CARP), lo que hace ver faltantes y sobrantes que no son reales.` : 'aún no hay datos completos para medirlas.'],
+    medicion: ['4. Medición:', `las transferencias se miden desde ${rrNombreMes(RR_INICIO_TRANSF).toLowerCase()}; antes no se tenían completas. Conviene guardar la calificación cada lunes para que no cambie cuando Business Central mueve fechas.`],
+    calculo: [
+      ['Consumo', '= (100 − desviación %) / 10. La desviación es (sobreconsumo + 0.5 × subconsumo) / estándar, línea por línea, en OPs al 100 % de avance, sin líneas en 0 ni OPM/OPP.'],
+      ['Transferencias', '= % del material que pide el programa que sí se transfirió / 10.'],
+      ['Global', '= promedio de Consumo y Transferencias; si no hay dato de transferencias, es solo Consumo. Las del periodo son el promedio de sus meses.'],
+      ['Costos:', 'Estándar y Real sin líneas en 0 ni OPM/OPP. Gasto y Ahorro se suman línea por línea, sin compensar uno con otro.']
+    ]
+  };
+  return {M, califConsumo, califTransf, global, devs, ceroTot, ceroLineas, fam, resp, top, periodo, textos, balTxt, fmtP, ultimo};
+}
+
+function renderResultados(){
+  if(!rrCache) return;
+  const R = rrResumen(), T = R.textos, e = escHTMLTransf;
+  const kpi = (titulo, valor, color, sub) => `<div class="vp-kpi" style="--kpi-color:${color};"><div class="vp-kpi-label">${titulo}</div>
+    <div class="vp-kpi-valor" style="color:${color}; font-size:34px;">${valor}</div><div class="vp-kpi-sub">${sub}</div></div>`;
+  const maxCero = Math.max(1, ...R.M.map(m => m.cero));
+  const li = arr => '<ul style="margin:4px 0 8px 18px; line-height:1.6;">' + arr.map(([b, t]) => `<li><strong>${e(b)}</strong> ${e(t)}</li>`).join('') + '</ul>';
+  const celdaC = c => `<td class="num" style="font-weight:700; color:${cfColor(c)};">${c == null ? '<span style="color:var(--muted); font-weight:400;">sin dato</span>' : cfTxt(c)}</td>`;
+  document.getElementById('rrEstado').textContent = `Julio a hoy · calculado el ${rrCache.generado.toLocaleDateString('es-MX')} a las ${rrCache.generado.toLocaleTimeString('es-MX', {hour: '2-digit', minute: '2-digit'})}`;
+  document.getElementById('rrContenido').innerHTML = `
+    <div class="vp-kpis">
+      ${kpi('🎯 Calificación global', cfTxt(R.global), cfColor(R.global), 'promedio de Consumo y Transferencias')}
+      ${kpi('🔧 Consumo', cfTxt(R.califConsumo), cfColor(R.califConsumo), R.devs.length ? `desviación de ${(Math.min(...R.devs) * 100).toFixed(1)} % a ${(Math.max(...R.devs) * 100).toFixed(1)} % por mes` : '')}
+      ${kpi('🚚 Transferencias', cfTxt(R.califTransf), cfColor(R.califTransf), `se mide desde ${rrNombreMes(RR_INICIO_TRANSF).toLowerCase()}`)}
+      ${kpi('⭕ Consumo en 0', fmtMoney(R.ceroTot), 'var(--bad)', `en OPs terminadas en BC, ${R.periodo}`)}
+    </div>
+    <p style="margin:4px 0 14px; line-height:1.6;">${e(T.intro)}</p>
+    <div class="vp-card"><div class="vp-card-head"><h3>📅 Resultados por mes</h3></div>
+      <div class="table-scroll" style="height:auto;"><table>
+        <thead><tr><th>Mes</th><th style="text-align:right;">$ Estándar MP</th><th style="text-align:right;">$ Real MP</th><th style="text-align:right;">Gasto</th><th style="text-align:right;">Ahorro</th><th style="text-align:right;">Balance</th><th style="text-align:right;">Consumo</th><th style="text-align:right;">Transf.</th><th style="text-align:right;">Global</th></tr></thead>
+        <tbody>${R.M.map(m => { const b = m.real - m.est; return `<tr><td>${e(rrEtiquetaMes(m))}</td><td class="num">${fmtMoney(m.est)}</td><td class="num">${fmtMoney(m.real)}</td><td class="num">${fmtMoney(m.gasto)}</td><td class="num">${fmtMoney(m.ahorro)}</td>
+          <td class="num" style="color:${b > 0.5 ? 'var(--bad)' : (b < -0.5 ? 'var(--good)' : 'inherit')};">${R.balTxt(m)}</td>${celdaC(m.califConsumo)}${celdaC(m.califTransf)}${celdaC(m.global)}</tr>`; }).join('')}</tbody>
+      </table></div>
+      <div class="field-hint" style="margin-top:6px;">Gasto y Ahorro se suman línea por línea, sin compensar uno con otro (reglas del Reporte Avance Producción: sin líneas en 0 ni OPM/OPP). Las transferencias antes de ${rrNombreMes(RR_INICIO_TRANSF).toLowerCase()} no se tenían completas.${R.ultimo.enCurso ? ' El mes en curso es preliminar.' : ''}</div>
+    </div>
+    <div class="vp-card"><div class="vp-card-head"><h3>✅ Lo que hemos hecho</h3></div>${li(T.hecho)}
+      <h3 style="margin:10px 0 0;">📶 Cómo ha mejorado la información</h3>${li(T.mejora)}
+      <div class="field-hint">${e(T.planta)}</div></div>
+    <div class="vp-card"><div class="vp-card-head"><h3>🛠 Qué nos falta por mejorar</h3></div>
+      <div class="status-msg err" style="margin-bottom:10px; line-height:1.6;"><strong>${e(T.ceroTitulo)}</strong><br>${e(T.ceroCuerpo)}</div>
+      <div style="display:flex; gap:16px; flex-wrap:wrap;">
+        <div style="flex:1; min-width:300px;"><table>
+          <thead><tr><th>Mes</th><th style="text-align:right;">$ en 0</th><th style="text-align:right;">Líneas</th><th></th></tr></thead>
+          <tbody>${R.M.map(m => `<tr><td>${e(rrEtiquetaMes(m))}</td><td class="num">${fmtMoney(m.cero)}</td><td class="num">${m.ceroLineas.toLocaleString('es-MX')}</td><td style="width:120px;"><span style="display:inline-block; height:9px; border-radius:2px; background:var(--bad); opacity:.75; width:${Math.round(m.cero / maxCero * 110)}px;"></span></td></tr>`).join('')}
+            <tr class="fila-total"><td><strong>Total</strong></td><td class="num"><strong>${fmtMoney(R.ceroTot)}</strong></td><td class="num"><strong>${R.ceroLineas.toLocaleString('es-MX')}</strong></td><td></td></tr></tbody></table>
+          <div class="field-hint">${e(T.ceroNota)}</div></div>
+        <div style="flex:1; min-width:240px;"><table>
+          <thead><tr><th>Familia</th><th style="text-align:right;">$ en 0</th></tr></thead>
+          <tbody>${R.fam.map(([f, v]) => `<tr><td>${e(f)}</td><td class="num">${fmtMoney(v)}</td></tr>`).join('')}</tbody></table>
+          <div class="field-hint">${e(T.ceroResp)}</div></div>
+      </div>
+      <table style="margin-top:10px;"><thead><tr><th>SKU</th><th>Material con más $ en 0</th><th style="text-align:right;">$ en 0</th><th style="text-align:right;">OPs</th></tr></thead>
+        <tbody>${R.top.map(s => `<tr><td>${e(s.sku)}</td><td>${e(s.desc)}</td><td class="num">${fmtMoney(s.usd)}</td><td class="num">${s.ops.size}</td></tr>`).join('')}</tbody></table>
+      <p style="margin:8px 0; line-height:1.6;"><strong>${e(T.ceroEmpezar)}</strong></p>
+      ${[T.modelos, T.transf, T.medicion].map(([b, t]) => `<p style="margin:6px 0; line-height:1.6;"><strong>${e(b)}</strong> ${e(t)}</p>`).join('')}
+    </div>
+    <div class="vp-card"><div class="vp-card-head"><h3>🧮 Cómo se calcula</h3></div>${li(T.calculo)}</div>`;
+}
+
+function descargarResultadosPDF(){
+  if(!rrCache){ alert('Espera a que termine de calcular el reporte.'); return; }
+  const R = rrResumen(), T = R.textos;
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({unit: 'mm', format: 'letter'});
+  const W = 216, H = 279, PAD = 14, ANCHO = W - PAD * 2;
+  const C_TEXT = [28,39,51], C_MUTED = [107,122,137], C_ACCENT = [30,64,110], C_BAD = [209,69,59], C_GOOD = [30,158,106], C_WARN = [201,138,26];
+  const colorC = c => c == null ? C_MUTED : (c >= 9 ? C_GOOD : (c >= 8 ? C_WARN : C_BAD));
+  let y = 0;
+  const encabezado = () => {
+    doc.setFillColor(...C_ACCENT); doc.rect(0, 0, W, 10, 'F');
+    doc.setFontSize(9); doc.setTextColor(255, 255, 255); doc.setFont(undefined, 'bold'); doc.text('LÍNEA ITALIA', PAD, 7);
+    doc.setFont(undefined, 'normal'); doc.text('Reporte de Resultados - Consumo de Materiales', W - PAD, 7, {align: 'right'});
+    y = 17;
+  };
+  const titulo = t => { doc.setFontSize(10.5); doc.setTextColor(...C_ACCENT); doc.setFont(undefined, 'bold'); doc.text(t, PAD, y); doc.setDrawColor(213, 221, 230); doc.line(PAD, y + 1.2, W - PAD, y + 1.2); y += 5; };
+  // Texto con la primera parte en negrita y el resto normal, ajustado al ancho.
+  const textoMixto = (negrita, texto, x, ancho, tam, color) => {
+    const inter = tam * 0.42;
+    doc.setFontSize(tam); doc.setTextColor(...color);
+    let bw = 0;
+    if(negrita){ doc.setFont(undefined, 'bold'); doc.text(negrita, x, y); bw = doc.getTextWidth(negrita + ' '); }
+    doc.setFont(undefined, 'normal');
+    const palabras = String(texto).split(/\s+/).filter(Boolean);
+    let linea = '', xi = x + bw, disp = ancho - bw;
+    palabras.forEach(p => {
+      const prueba = linea ? linea + ' ' + p : p;
+      if(doc.getTextWidth(prueba) > disp && linea){ doc.text(linea, xi, y); y += inter; linea = p; xi = x; disp = ancho; }
+      else linea = prueba;
+    });
+    if(linea) doc.text(linea, xi, y);
+    y += inter;
+  };
+  const parrafo = (negrita, texto, tam = 8.3, color = C_TEXT) => { textoMixto(negrita, texto, PAD, ANCHO, tam, color); y += 1.2; };
+  const vineta = arr => arr.forEach(([b, t]) => {
+    doc.setFontSize(8.3); doc.setTextColor(...C_TEXT); doc.setFont(undefined, 'normal'); doc.text('•', PAD, y);
+    textoMixto(b, t, PAD + 3.5, ANCHO - 3.5, 8.3, C_TEXT); y += 0.4;
+  });
+  const tabla = (opts) => { doc.autoTable(Object.assign({startY: y, margin: {left: PAD, right: PAD}, theme: 'striped', headStyles: {fillColor: C_ACCENT, fontSize: 7.5}, styles: {fontSize: 7.5, cellPadding: 1.4, textColor: C_TEXT}}, opts)); y = doc.lastAutoTable.finalY + 2.5; };
+
+  // ---------- Página 1 ----------
+  encabezado();
+  doc.setFontSize(15); doc.setTextColor(...C_TEXT); doc.setFont(undefined, 'bold'); doc.text('Reporte de resultados: consumo de materiales', PAD, y); y += 5;
+  doc.setFontSize(8.5); doc.setTextColor(...C_MUTED); doc.setFont(undefined, 'normal');
+  doc.text(`Mejora Continua · ${R.periodo.charAt(0).toUpperCase() + R.periodo.slice(1)} · Generado ${new Date().toLocaleDateString('es-MX')} ${new Date().toLocaleTimeString('es-MX', {hour: '2-digit', minute: '2-digit'})}`, PAD, y); y += 5;
+  const tarjetas = [
+    ['Calificación global', cfTxt(R.global), colorC(R.global), 'promedio de Consumo y Transferencias'],
+    ['Consumo', cfTxt(R.califConsumo), colorC(R.califConsumo), R.devs.length ? `desviación ${(Math.min(...R.devs) * 100).toFixed(1)} % a ${(Math.max(...R.devs) * 100).toFixed(1)} %` : ''],
+    ['Transferencias', cfTxt(R.califTransf), colorC(R.califTransf), `se mide desde ${rrNombreMes(RR_INICIO_TRANSF).toLowerCase()}`],
+    ['Consumo en 0', fmtMoney(R.ceroTot), C_BAD, 'en OPs terminadas en BC']
+  ];
+  const gap = 3, aT = (ANCHO - gap * 3) / 4;
+  tarjetas.forEach(([t, v, c, s], i) => {
+    const x = PAD + i * (aT + gap);
+    doc.setDrawColor(213, 221, 230); doc.setFillColor(250, 250, 250); doc.roundedRect(x, y, aT, 18, 1.5, 1.5, 'FD');
+    doc.setFillColor(...c); doc.rect(x, y, 1.2, 18, 'F');
+    doc.setFontSize(6.8); doc.setTextColor(...C_MUTED); doc.setFont(undefined, 'bold'); doc.text(t.toUpperCase(), x + 3.5, y + 4.5);
+    doc.setFontSize(15); doc.setTextColor(...c); doc.text(v, x + 3.5, y + 11.5);
+    doc.setFontSize(6.5); doc.setTextColor(...C_MUTED); doc.setFont(undefined, 'normal'); doc.text(s, x + 3.5, y + 15.8, {maxWidth: aT - 5});
+  });
+  y += 23;
+  parrafo('', T.intro);
+  y += 1;
+  titulo('Resultados por mes');
+  tabla({
+    head: [['Mes', '$ Estándar MP', '$ Real MP', 'Gasto', 'Ahorro', 'Balance', 'Consumo', 'Transf.', 'Global']],
+    body: R.M.map(m => [rrEtiquetaMes(m), fmtMoney(m.est), fmtMoney(m.real), fmtMoney(m.gasto), fmtMoney(m.ahorro), R.balTxt(m), cfTxt(m.califConsumo), m.califTransf == null ? 'sin dato' : cfTxt(m.califTransf), cfTxt(m.global)]),
+    columnStyles: {1: {halign: 'right'}, 2: {halign: 'right'}, 3: {halign: 'right'}, 4: {halign: 'right'}, 5: {halign: 'right'}, 6: {halign: 'right'}, 7: {halign: 'right'}, 8: {halign: 'right', fontStyle: 'bold'}},
+    didParseCell: d => {
+      if(d.section !== 'body') return;
+      const m = R.M[d.row.index];
+      if(d.column.index === 5){ const b = m.real - m.est; d.cell.styles.textColor = b > 0.5 ? C_BAD : (b < -0.5 ? C_GOOD : C_TEXT); }
+      if(d.column.index >= 6){ const c = [m.califConsumo, m.califTransf, m.global][d.column.index - 6]; d.cell.styles.textColor = colorC(c); }
+    }
+  });
+  parrafo('', `Gasto y Ahorro se suman línea por línea, sin compensar uno con otro (sin líneas en 0 ni OPM/OPP). Las transferencias antes de ${rrNombreMes(RR_INICIO_TRANSF).toLowerCase()} no se tenían completas.${R.ultimo.enCurso ? ' El mes en curso es preliminar.' : ''}`, 7, C_MUTED);
+  y += 1;
+  titulo('Lo que hemos hecho'); vineta(T.hecho); y += 1;
+  titulo('Cómo ha mejorado la información'); vineta(T.mejora);
+  parrafo('', T.planta, 7, C_MUTED);
+
+  // ---------- Página 2 ----------
+  doc.addPage(); encabezado();
+  titulo('Qué nos falta por mejorar');
+  doc.setFontSize(8.3);
+  const cuerpo = doc.splitTextToSize(T.ceroCuerpo, ANCHO - 6), tituloL = doc.splitTextToSize(T.ceroTitulo, ANCHO - 6);
+  const altoA = (tituloL.length + cuerpo.length) * 3.6 + 4;
+  doc.setDrawColor(...C_BAD); doc.setFillColor(253, 241, 240); doc.roundedRect(PAD, y - 1, ANCHO, altoA, 1.5, 1.5, 'FD');
+  y += 3;
+  doc.setTextColor(...C_TEXT); doc.setFont(undefined, 'bold'); tituloL.forEach(l => { doc.text(l, PAD + 3, y); y += 3.6; });
+  doc.setFont(undefined, 'normal'); cuerpo.forEach(l => { doc.text(l, PAD + 3, y); y += 3.6; });
+  y += 3;
+  const yTablas = y, mitad = (ANCHO - 6) / 2;
+  const maxCero = Math.max(1, ...R.M.map(m => m.cero));
+  doc.autoTable({
+    startY: yTablas, margin: {left: PAD}, tableWidth: mitad, theme: 'striped',
+    headStyles: {fillColor: C_ACCENT, fontSize: 7.5}, styles: {fontSize: 7.5, cellPadding: 1.4, textColor: C_TEXT},
+    head: [['Mes', '$ en 0', 'Líneas', '']],
+    body: [...R.M.map(m => [rrEtiquetaMes(m), fmtMoney(m.cero), m.ceroLineas.toLocaleString('es-MX'), '']), ['Total', fmtMoney(R.ceroTot), R.ceroLineas.toLocaleString('es-MX'), '']],
+    columnStyles: {1: {halign: 'right'}, 2: {halign: 'right'}, 3: {cellWidth: 26}},
+    didParseCell: d => { if(d.section === 'body' && d.row.index === R.M.length) d.cell.styles.fontStyle = 'bold'; },
+    didDrawCell: d => {
+      if(d.section !== 'body' || d.column.index !== 3 || d.row.index >= R.M.length) return;
+      const w = R.M[d.row.index].cero / maxCero * (d.cell.width - 3);
+      doc.setFillColor(...C_BAD); doc.rect(d.cell.x + 1.5, d.cell.y + d.cell.height / 2 - 1.2, Math.max(0.3, w), 2.4, 'F');
+    }
+  });
+  const yIzq = doc.lastAutoTable.finalY;
+  doc.autoTable({
+    startY: yTablas, margin: {left: PAD + mitad + 6}, tableWidth: mitad, theme: 'striped',
+    headStyles: {fillColor: C_ACCENT, fontSize: 7.5}, styles: {fontSize: 7.5, cellPadding: 1.4, textColor: C_TEXT},
+    head: [['Familia', '$ en 0']], body: R.fam.map(([f, v]) => [f, fmtMoney(v)]), columnStyles: {1: {halign: 'right'}}
+  });
+  const yDer = doc.lastAutoTable.finalY;
+  doc.setFontSize(6.8); doc.setTextColor(...C_MUTED);
+  doc.text(doc.splitTextToSize(T.ceroResp, mitad), PAD + mitad + 6, yDer + 3.5);
+  y = yIzq + 3.5;
+  doc.text(doc.splitTextToSize(T.ceroNota, mitad), PAD, y);
+  y = Math.max(y + doc.splitTextToSize(T.ceroNota, mitad).length * 2.8, yDer + 8) + 2;
+  tabla({
+    head: [['SKU', 'Material con más $ en 0', '$ en 0', 'OPs']],
+    body: R.top.map(s => [s.sku, s.desc, fmtMoney(s.usd), String(s.ops.size)]),
+    columnStyles: {2: {halign: 'right'}, 3: {halign: 'right'}}
+  });
+  parrafo('', T.ceroEmpezar);
+  [T.modelos, T.transf, T.medicion].forEach(([b, t]) => parrafo(b, t));
+  y += 1;
+  titulo('Cómo se calcula'); vineta(T.calculo);
+
+  const paginas = doc.getNumberOfPages();
+  for(let p = 1; p <= paginas; p++){ doc.setPage(p); doc.setFontSize(7); doc.setTextColor(...C_MUTED); doc.text(`Página ${p} de ${paginas}`, W - PAD, H - 7, {align: 'right'}); }
+  doc.save(`Reporte_Resultados_${R.M[0].ym}_a_${R.ultimo.hasta}.pdf`);
+}
+
+document.getElementById('rrActualizar').addEventListener('click', () => { rrCache = null; cargarResultados(); });
+document.getElementById('rrPDF').addEventListener('click', descargarResultadosPDF);
 
 /* ---------- Informe PDF: Balance de Transferencias vs. Consumo ---------- */
 function familiaInformeTransf(desc){
