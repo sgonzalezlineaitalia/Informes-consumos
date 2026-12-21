@@ -1314,6 +1314,9 @@ select.razon.empty{border-color:var(--warn); background:#fbf0dd;}
       <button class="btn" id="tsExcel" style="min-height:36px;">⬇ Excel</button>
     </div>
     <div id="tsAvisos"></div>
+    <h3 id="tsMesKpisTitulo" style="margin:4px 0 8px; font-size:15px;">📅 Acumulado del mes</h3>
+    <div class="vp-kpis" id="tsMesKpis"></div>
+    <h3 id="tsSemKpisTitulo" style="margin:4px 0 8px; font-size:15px;">📆 Semana</h3>
     <div class="vp-kpis" id="tsKpis"></div>
     <div class="field-hint" id="tsInfo" style="margin:-4px 0 14px;"></div>
     <div class="vp-card">
@@ -1336,7 +1339,6 @@ select.razon.empty{border-color:var(--warn); background:#fbf0dd;}
     </div>
     <div class="vp-card">
       <div class="vp-card-head"><h3 id="tsMesTitulo">📅 Acumulado del mes</h3><span class="vp-der field-hint" style="margin:0;">Programas del día 1 del mes al viernes de la semana</span></div>
-      <div class="vp-kpis" id="tsMesKpis" style="margin-top:6px;"></div>
       <div class="table-scroll" style="height:auto; max-height:45vh;">
         <table>
           <thead><tr><th>Familia</th><th style="text-align:right;">SKUs</th><th style="text-align:right;">$ Transferido</th><th style="text-align:right;">$ Estándar MP</th><th style="text-align:right;">$ Real MP</th><th style="text-align:right;">Transf. vs Estándar</th><th style="text-align:right;">Transf. vs Real</th><th style="text-align:right;">% vs Real</th></tr></thead>
@@ -2129,10 +2131,87 @@ async function renderHistorialReportes(){
   });
 }
 
+/* ---------- Carga de Estándares por fechas (2026-12-21) ----------
+   Antes se bajaban TODAS las líneas desde julio en cada carga (~87 mil, ~19 s).
+   Ahora al abrir / "Actualizar Datos" solo se bajan los últimos EST_DIAS_INICIALES días.
+   Los meses anteriores se bajan solos la primera vez que una pantalla los pide
+   (construirProgramaDia llama a asegurarEstandaresDesde) y ya se quedan en memoria.
+   Las funciones de Admin que necesitan todo el catálogo llaman a asegurarEstandaresCompletos(). */
+const EST_DIAS_INICIALES = 45;
+let EST_CARGADO_DESDE = null;   // null = nada cargado; '' = todo el catálogo; 'YYYY-MM-DD' = desde esa fecha
+let EST_VERSION = 0;
+let estCola = Promise.resolve();
+function estEnCola(fn){ const p = estCola.then(fn); estCola = p.catch(() => {}); return p; }
+function estCubre(fecha){ return EST_CARGADO_DESDE === '' || (EST_CARGADO_DESDE !== null && fecha !== '' && fecha >= EST_CARGADO_DESDE); }
+function estAvisoCarga(on){
+  let el = document.getElementById('avisoCargaEstandares');
+  if(!el){
+    el = document.createElement('div'); el.id = 'avisoCargaEstandares';
+    el.style.cssText = 'position:fixed; bottom:16px; right:16px; z-index:9999; background:#1e406e; color:#fff; padding:10px 14px; border-radius:8px; font-size:13px; box-shadow:0 4px 14px rgba(0,0,0,.2); display:none;';
+    el.textContent = 'Cargando meses anteriores de Estándares...';
+    document.body.appendChild(el);
+  }
+  el.style.display = on ? 'block' : 'none';
+}
+
+// Carga inicial y "Actualizar Datos": solo la ventana reciente. Lo viejo que ya se había bajado se conserva.
 async function cargarEstandaresDesdeDB(){
-  const snap = await db.collection('estandaresOP').get();
-  ESTANDARES_OP = {};
-  snap.forEach(doc=>{ ESTANDARES_OP[doc.id] = doc.data(); });
+  return estEnCola(async () => {
+    const desde = sumarDiasISO(fechaLocalHoyISO(), -EST_DIAS_INICIALES);
+    const snap = await db.collection('estandaresOP').where('fechaVenc', '>=', desde).get();
+    const nuevo = {};
+    if(EST_CARGADO_DESDE !== null) Object.entries(ESTANDARES_OP).forEach(([k, s]) => { if(!s.fechaVenc || s.fechaVenc < desde) nuevo[k] = s; });
+    snap.forEach(doc => { nuevo[doc.id] = doc.data(); });
+    ESTANDARES_OP = nuevo;
+    if(EST_CARGADO_DESDE === null || (EST_CARGADO_DESDE !== '' && EST_CARGADO_DESDE > desde)) EST_CARGADO_DESDE = desde;
+    EST_VERSION++;
+  });
+}
+
+// Baja (una sola vez) las líneas con fecha >= `fecha` que todavía no estén en memoria. '' = todo el catálogo.
+async function asegurarEstandaresDesde(fecha){
+  if(estCubre(fecha)) return;
+  return estEnCola(async () => {
+    if(EST_CARGADO_DESDE === null){
+      const desde = sumarDiasISO(fechaLocalHoyISO(), -EST_DIAS_INICIALES);
+      const s0 = await db.collection('estandaresOP').where('fechaVenc', '>=', desde).get();
+      ESTANDARES_OP = {}; s0.forEach(d => { ESTANDARES_OP[d.id] = d.data(); });
+      EST_CARGADO_DESDE = desde; EST_VERSION++;
+    }
+    if(estCubre(fecha)) return;
+    estAvisoCarga(true);
+    try{
+      if(fecha === ''){
+        const snap = await db.collection('estandaresOP').get();
+        const todo = {}; snap.forEach(d => { todo[d.id] = d.data(); });
+        ESTANDARES_OP = todo;
+      } else {
+        const snap = await db.collection('estandaresOP').where('fechaVenc', '>=', fecha).where('fechaVenc', '<', EST_CARGADO_DESDE).get();
+        snap.forEach(d => { ESTANDARES_OP[d.id] = d.data(); });
+      }
+      EST_CARGADO_DESDE = fecha; EST_VERSION++;
+    } finally { estAvisoCarga(false); }
+  });
+}
+function asegurarEstandaresCompletos(){ return asegurarEstandaresDesde(''); }
+
+// Índice fecha -> claves, para no recorrer todo el catálogo en cada día. Se rehace solo si cambió el catálogo.
+let estIdx = null, estIdxVer = -1, estIdxRef = null, estIdxN = -1;
+function estandaresPorFecha(){
+  const n = Object.keys(ESTANDARES_OP).length;
+  if(estIdx && estIdxVer === EST_VERSION && estIdxRef === ESTANDARES_OP && estIdxN === n) return estIdx;
+  const idx = new Map();
+  for(const k in ESTANDARES_OP){
+    const f = ESTANDARES_OP[k] && ESTANDARES_OP[k].fechaVenc;
+    if(!f) continue;
+    let a = idx.get(f); if(!a) idx.set(f, a = []); a.push(k);
+  }
+  estIdx = idx; estIdxVer = EST_VERSION; estIdxRef = ESTANDARES_OP; estIdxN = n;
+  return idx;
+}
+function textoCatalogoEstandares(){
+  const n = Object.keys(ESTANDARES_OP).length.toLocaleString('es-MX');
+  return EST_CARGADO_DESDE === '' ? `${n} líneas de Estándares (catálogo completo)` : `${n} líneas de Estándares desde el ${EST_CARGADO_DESDE}; los meses anteriores se cargan al consultarlos`;
 }
 async function cargarAvanceDesdeDB(){
   const snap = await db.collection('avanceOP').get();
@@ -2825,8 +2904,8 @@ function tsKpisHTML(p, extra){
   };
   return `
     <div class="vp-kpi" style="--kpi-color:#1e406e;"><div class="vp-kpi-label">🚚 $ Transferido</div><div class="vp-kpi-valor">${fmtMoney(t.tUSD)}</div><div class="vp-kpi-sub">${p.principales.filter(r => r.tUSD).length} SKUs transferidos</div></div>
-    <div class="vp-kpi" style="--kpi-color:#6b7a89;"><div class="vp-kpi-label">📐 $ Estándar MP</div><div class="vp-kpi-valor">${fmtMoney(p.totTodo.eUSD)}</div><div class="vp-kpi-sub">de los programas · ${fmtMoney(t.eUSD)} se transfiere</div></div>
-    <div class="vp-kpi" style="--kpi-color:#2f80c9;"><div class="vp-kpi-label">🔧 $ Real MP</div><div class="vp-kpi-valor">${fmtMoney(p.totTodo.rUSD)}</div><div class="vp-kpi-sub">consumido · ${fmtMoney(t.rUSD)} se transfiere</div></div>
+    <div class="vp-kpi" style="--kpi-color:#6b7a89;"><div class="vp-kpi-label">📐 $ Estándar MP</div><div class="vp-kpi-valor">${fmtMoney(t.eUSD)}</div><div class="vp-kpi-sub">de materiales que se transfieren · total programas ${fmtMoney(p.totTodo.eUSD)}</div></div>
+    <div class="vp-kpi" style="--kpi-color:#2f80c9;"><div class="vp-kpi-label">🔧 $ Real MP</div><div class="vp-kpi-valor">${fmtMoney(t.rUSD)}</div><div class="vp-kpi-sub">de materiales que se transfieren · total consumido ${fmtMoney(p.totTodo.rUSD)}</div></div>
     ${kpiDif('⚖️ Transferido vs Estándar', t.difE, t.eUSD)}
     ${kpiDif('⚖️ Transferido vs Real', t.difR, t.rUSD)}
     ${extra || ''}`;
@@ -2873,6 +2952,8 @@ function renderTransfSemana(){
   // Acumulado del mes
   const m = c.mes;
   document.getElementById('tsMesTitulo').textContent = `📅 Acumulado del mes: ${tsTextoMes(m.desde, m.hasta)}`;
+  document.getElementById('tsMesKpisTitulo').textContent = `📅 Acumulado del mes: ${tsTextoMes(m.desde, m.hasta)}`;
+  document.getElementById('tsSemKpisTitulo').textContent = `📆 ${tsTextoSemana(c.lunes)}`;
   document.getElementById('tsMesKpis').innerHTML = tsKpisHTML(m, '');
   document.getElementById('tsTbodyMesFamilias').innerHTML = tsFilasFamilias(m, false);
 
@@ -2974,17 +3055,19 @@ document.getElementById('tsPDF').addEventListener('click', () => {
   const inv = c.inv, m = c.mes;
   const estilo = {styles: {fontSize: 8, textColor: TXT, cellPadding: 1.6}, headStyles: {fillColor: ACC, textColor: 255}, margin: {left: PAD, right: PAD}};
   let y = 16;
-  const titulo = (txt, sub) => {
-    if(y > 175){ doc.addPage(); y = 16; }
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...ACC);
+  const titulo = (txt, sub, espacio = 34) => {
+    y += 4;
+    if(y > 216 - 12 - espacio){ doc.addPage(); y = 16; }
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(11.5); doc.setTextColor(...ACC);
     doc.text(sn(txt), PAD, y);
+    doc.setDrawColor(213, 221, 230); doc.line(PAD, y + 1.5, W - PAD, y + 1.5);
     doc.setFont('helvetica', 'normal');
-    if(sub){ doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text(sn(sub), PAD, y + 4.5, {maxWidth: W - 2 * PAD}); y += 4.5; }
-    y += 3;
+    y += 6;
+    if(sub){ doc.setFontSize(8); doc.setTextColor(...MUTED); const ls = doc.splitTextToSize(sn(sub), W - 2 * PAD); doc.text(ls, PAD, y); y += ls.length * 3.6 + 1.5; }
   };
   const tarjetas = (p, extra) => {
     const t = p.tot;
-    const lista = [['$ Transferido', mon(t.tUSD)], ['$ Estandar MP', mon(p.totTodo.eUSD)], ['$ Real MP', mon(p.totTodo.rUSD)],
+    const lista = [['$ Transferido', mon(t.tUSD)], ['$ Estandar MP', mon(t.eUSD), 'total programas ' + mon(p.totTodo.eUSD)], ['$ Real MP', mon(t.rUSD), 'total consumido ' + mon(p.totTodo.rUSD)],
       ['Transf. vs Estandar', dif(t.difE)], ['Transf. vs Real', dif(t.difR)]];
     if(extra) lista.push(extra);
     const n = lista.length, ancho = (W - 2 * PAD - (n - 1) * 4) / n;
@@ -2995,9 +3078,9 @@ document.getElementById('tsPDF').addEventListener('click', () => {
       doc.setFont('helvetica', 'bold'); doc.setFontSize(13);
       doc.setTextColor(...(i === 3 || i === 4 ? (v.startsWith('+') ? MALO : (v.startsWith('-') ? [201, 138, 26] : BUENO)) : TXT));
       doc.text(v, x + 3, y + 13); doc.setFont('helvetica', 'normal');
-      if(sub){ doc.setFontSize(6.5); doc.setTextColor(...MUTED); doc.text(sn(sub), x + 3, y + 16.5); }
+      if(sub){ doc.setFontSize(6.3); doc.setTextColor(...MUTED); doc.text(doc.splitTextToSize(sn(sub), ancho - 5)[0], x + 3, y + 16.5); }
     });
-    y += 22;
+    y += 21;
   };
   const tablaFam = p => {
     const cuerpo = p.familias.map(x => [sn(x.familia), x.n, mon(x.tUSD), mon(x.eUSD), mon(x.rUSD), dif(x.tUSD - x.eUSD), dif(x.tUSD - x.rUSD)]);
@@ -3006,6 +3089,7 @@ document.getElementById('tsPDF').addEventListener('click', () => {
     cuerpo.push(['Total (igual que la pagina principal)', p.totTodo.n, mon(p.totTodo.tUSD), mon(p.totTodo.eUSD), mon(p.totTodo.rUSD), '', '']);
     const nF = p.familias.length;
     doc.autoTable({...estilo, startY: y, head: [['Familia', 'SKUs', '$ Transferido', '$ Estandar MP', '$ Real MP', 'Transf. vs Estandar', 'Transf. vs Real']], body: cuerpo,
+      columnStyles: {1: {halign: 'right'}, 2: {halign: 'right'}, 3: {halign: 'right'}, 4: {halign: 'right'}, 5: {halign: 'right'}, 6: {halign: 'right'}},
       didParseCell: d => {
         if(d.section !== 'body') return;
         if(d.row.index === nF || d.row.index === nF + 2) d.cell.styles.fontStyle = 'bold';
@@ -3021,22 +3105,27 @@ document.getElementById('tsPDF').addEventListener('click', () => {
   doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.setTextColor(...ACC);
   doc.text('Transferencias semanales', PAD, y);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(...MUTED);
-  doc.text(sn(`${tsTextoSemana(c.lunes)} · Estandar y Real iguales a la pagina principal`), PAD, y + 6);
+  doc.text(sn(tsTextoSemana(c.lunes)), PAD, y + 6);
+  doc.setFontSize(8);
+  doc.text(sn('Generado ' + new Date().toLocaleDateString('es-MX') + ' ' + new Date().toLocaleTimeString('es-MX', {hour: '2-digit', minute: '2-digit'})), W - PAD, y + 6, {align: 'right'});
   y += 11;
   doc.setFontSize(7.5);
-  doc.text(sn('+ = se transfirio de mas; - = se transfirio de menos. Las diferencias solo comparan materiales que se surten por transferencia; la produccion interna va aparte. El Transferido cuenta en la fecha programa estimada segun la fase (+3/+2/+1/+0 dias habiles).'), PAD, y, {maxWidth: W - 2 * PAD});
-  y += 5;
+  const nota = doc.splitTextToSize(sn('+ = se transfirio de mas; - = se transfirio de menos. Estandar y Real en grande = solo materiales que se surten por transferencia; el total de los programas (igual que la pagina principal) va abajo en chico. El Transferido cuenta en la fecha programa estimada segun la fase (+3/+2/+1/+0 dias habiles).'), W - 2 * PAD);
+  doc.text(nota, PAD, y);
+  y += nota.length * 3.4;
+  titulo(`Acumulado del mes: ${tsTextoMes(m.desde, m.hasta)}`, 'Programas del dia 1 del mes al viernes de la semana, con las mismas reglas.');
+  tarjetas(m, null);
+  titulo(tsTextoSemana(c.lunes));
   tarjetas(c, inv.sinFoto ? null : ['En WIP (foto BC)', mon(inv.total), 'foto del ' + tsTextoFoto(inv.foto)]);
   titulo('Semana por familia de material');
   tablaFam(c);
-  titulo(`Acumulado del mes: ${tsTextoMes(m.desde, m.hasta)}`, 'Programas del dia 1 del mes al viernes de la semana, con las mismas reglas.');
-  tarjetas(m, null);
+  titulo(`Acumulado del mes por familia: ${tsTextoMes(m.desde, m.hasta)}`);
   tablaFam(m);
   if(!inv.sinFoto){
     titulo('Inventario en WIP', `Foto tomada en Business Central el ${tsTextoFoto(inv.foto)}. Es el inventario de ese momento${c.viernes < fechaLocalHoyISO() ? ', no el del cierre de esta semana' : ''}. Valuado a cantidad x costo unitario.`);
     const cuerpo = inv.ubicaciones.map(u => [sn(u.ub || '(sin ubicacion)'), CENTRO_A_FASE[u.ub] != null ? 'Fase ' + CENTRO_A_FASE[u.ub] : '-', u.n, mon(u.valor)]);
     cuerpo.push(['Total WIP', '', inv.filas.length, mon(inv.total)]);
-    doc.autoTable({...estilo, startY: y, tableWidth: 150, head: [['Ubicacion', 'Fase', 'Lineas', '$ Valor']], body: cuerpo,
+    doc.autoTable({...estilo, startY: y, tableWidth: 150, head: [['Ubicacion', 'Fase', 'Lineas', '$ Valor']], body: cuerpo, columnStyles: {2: {halign: 'right'}, 3: {halign: 'right'}},
       didParseCell: d => { if(d.section === 'body' && d.row.index === cuerpo.length - 1) d.cell.styles.fontStyle = 'bold'; }});
     y = doc.lastAutoTable.finalY + 7;
   }
@@ -3044,8 +3133,11 @@ document.getElementById('tsPDF').addEventListener('click', () => {
   if(top.length){
     titulo('Semana: SKU con mayor diferencia (Transferido vs Real)');
     doc.autoTable({...estilo, startY: y, head: [['SKU', 'Descripcion', 'Familia', '$ Transferido', '$ Estandar MP', '$ Real MP', 'Transf. vs Estandar', 'Transf. vs Real', 'En WIP (foto)']],
+      columnStyles: {3: {halign: 'right'}, 4: {halign: 'right'}, 5: {halign: 'right'}, 6: {halign: 'right'}, 7: {halign: 'right'}, 8: {halign: 'right'}},
       body: top.map(r => [sn(r.sku), sn(r.desc).slice(0, 45), sn(r.familia), mon(r.tUSD), mon(r.eUSD), mon(r.rUSD), dif(r.difE), dif(r.difR), r.wip ? mon(r.wip) : '-'])});
   }
+  const nPag = doc.getNumberOfPages();
+  for(let p = 1; p <= nPag; p++){ doc.setPage(p); doc.setFontSize(7); doc.setTextColor(...MUTED); doc.text(`Pagina ${p} de ${nPag}`, W - PAD, 216 - 6, {align: 'right'}); }
   doc.save(`Transferencias_semana_${c.lunes}.pdf`);
 });
 
@@ -3283,50 +3375,86 @@ function rrMeses(){
   return out;
 }
 
-async function cargarResultados(){
+/* Meses guardados (2026-12-21): un mes cuyo último día ya tiene más de RR_DIAS_CIERRE días
+   (BC ya no lo mueve) se guarda calculado en resumenResultados/{ym} y ya no se recalcula,
+   así no hay que bajar todo el histórico de Estándares. "Recalcular" los vuelve a calcular y guardar.
+   Si cambia la lógica del cálculo, subir RR_VERSION para que se recalculen solos. */
+const RR_VERSION = 1, RR_DIAS_CIERRE = 15;
+
+async function rrCalcularMes(ym, hoy){
+  const desde = ym + '-01', fin = ultimoDiaDeMesISO(ym), hasta = fin < hoy ? fin : hoy;
+  const m = {ym, desde, hasta, enCurso: fin >= hoy, est: 0, real: 0, gasto: 0, ahorro: 0, cero: 0, ceroLineas: 0};
+  const sku = {}, fam = {}, resp = {};
+  for(let d = desde; d <= hasta; d = sumarDiasISO(d, 1)){
+    const lineas = await cfLineasDia(d);
+    lineas.forEach(l => {
+      if(l.consumoCero && l.estado === 'Terminada'){
+        m.cero += l.estandarUSD; m.ceroLineas++;
+        const k = String(l.noComponente).trim();
+        const s = sku[k] || (sku[k] = {sku: k, desc: l.descripcion, usd: 0, ops: new Set()});
+        s.usd += l.estandarUSD; s.ops.add(l.noOP);
+        const f = familiaMaterialAcum(l.descripcion); fam[f] = (fam[f] || 0) + l.estandarUSD;
+        const r = responsableMaterial(l.descripcion); resp[r] = (resp[r] || 0) + l.estandarUSD;
+      }
+      if(l.cantidadReal === 0 || esOPExcluidaDelFiltroAvance(l.noOP)) return;
+      m.est += l.estandarUSD; m.real += l.realUSD;
+      const dif = l.realUSD - l.estandarUSD;
+      if(dif > 0.5) m.gasto += dif; else if(dif < -0.5) m.ahorro += -dif;
+    });
+    await new Promise(r => setTimeout(r, 0)); // deja respirar a la pantalla
+  }
+  const c = await calcularCalifConsumo(desde, hasta);
+  m.califConsumo = c.tot.calif; m.dev = c.tot.dev;
+  if(ym >= RR_INICIO_TRANSF){
+    const t = await calcularCalifTransferencias(desde, hasta);
+    m.califTransf = t.tot.calif; m.pctTransf = t.tot.pct; m.noTransf = t.tot.noTransf;
+  }
+  m.global = m.califTransf != null && m.califConsumo != null ? (m.califTransf + m.califConsumo) / 2 : m.califConsumo;
+  // Libera los días que ya no se usan (las transferencias miran 14 días atrás)
+  for(const k of [...cfDiasCache.keys()]) if(k < sumarDiasISO(hasta, -20)) cfDiasCache.delete(k);
+  const cero = {sku: Object.values(sku).map(s => ({sku: s.sku, desc: s.desc, usd: s.usd, opsN: s.ops.size})), fam, resp};
+  return {m, cero};
+}
+
+async function cargarResultados(forzar){
   if(rrCalculando) return;
   rrCalculando = true;
   const estado = document.getElementById('rrEstado');
-  document.getElementById('rrContenido').innerHTML = '<div class="vp-vacio" style="padding:30px;">Calculando el reporte... (tarda alrededor de un minuto)</div>';
+  document.getElementById('rrContenido').innerHTML = `<div class="vp-vacio" style="padding:30px;">Calculando el reporte...${forzar ? ' (recalcula todos los meses: tarda alrededor de un minuto)' : ''}</div>`;
   try{
     if(!Object.keys(ESTANDARES_OP).length) await refrescarDatosPrograma();
     await cargarTransferenciasDesdeDB();
     cfDiasCache.clear();
     const hoy = fechaLocalHoyISO();
-    const meses = [], cero = {sku: {}, fam: {}, resp: {}};
-    for(const ym of rrMeses()){
-      const desde = ym + '-01', fin = ultimoDiaDeMesISO(ym), hasta = fin < hoy ? fin : hoy;
-      estado.textContent = `Calculando ${rrNombreMes(ym)}...`;
-      const m = {ym, desde, hasta, enCurso: fin >= hoy, est: 0, real: 0, gasto: 0, ahorro: 0, cero: 0, ceroLineas: 0};
-      for(let d = desde; d <= hasta; d = sumarDiasISO(d, 1)){
-        const lineas = await cfLineasDia(d);
-        lineas.forEach(l => {
-          if(l.consumoCero && l.estado === 'Terminada'){
-            m.cero += l.estandarUSD; m.ceroLineas++;
-            const sku = String(l.noComponente).trim();
-            const s = cero.sku[sku] || (cero.sku[sku] = {sku, desc: l.descripcion, usd: 0, ops: new Set()});
-            s.usd += l.estandarUSD; s.ops.add(l.noOP);
-            const f = familiaMaterialAcum(l.descripcion); cero.fam[f] = (cero.fam[f] || 0) + l.estandarUSD;
-            const r = responsableMaterial(l.descripcion); cero.resp[r] = (cero.resp[r] || 0) + l.estandarUSD;
-          }
-          if(l.cantidadReal === 0 || esOPExcluidaDelFiltroAvance(l.noOP)) return;
-          m.est += l.estandarUSD; m.real += l.realUSD;
-          const dif = l.realUSD - l.estandarUSD;
-          if(dif > 0.5) m.gasto += dif; else if(dif < -0.5) m.ahorro += -dif;
-        });
-      }
-      const c = await calcularCalifConsumo(desde, hasta);
-      m.califConsumo = c.tot.calif; m.dev = c.tot.dev;
-      if(ym >= RR_INICIO_TRANSF){
-        const t = await calcularCalifTransferencias(desde, hasta);
-        m.califTransf = t.tot.calif; m.pctTransf = t.tot.pct; m.noTransf = t.tot.noTransf;
-      }
-      m.global = m.califTransf != null && m.califConsumo != null ? (m.califTransf + m.califConsumo) / 2 : m.califConsumo;
-      meses.push(m);
-      // Libera los días que ya no se usan (las transferencias miran 14 días atrás)
-      for(const k of [...cfDiasCache.keys()]) if(k < sumarDiasISO(hasta, -20)) cfDiasCache.delete(k);
+    const guardados = {};
+    if(!forzar){
+      try{ const snap = await db.collection('resumenResultados').get(); snap.forEach(d => { guardados[d.id] = d.data(); }); }
+      catch(e){ console.warn('resumenResultados', e); }
     }
-    rrCache = {meses, cero, generado: new Date()};
+    const meses = [], cero = {sku: {}, fam: {}, resp: {}};
+    let nGuardados = 0;
+    for(const ym of rrMeses()){
+      const cerrado = ultimoDiaDeMesISO(ym) < sumarDiasISO(hoy, -RR_DIAS_CIERRE);
+      let r = null;
+      const g = guardados[ym];
+      if(cerrado && g && g.version === RR_VERSION && g.m){ r = {m: g.m, cero: g.cero || {sku: [], fam: {}, resp: {}}}; nGuardados++; }
+      else {
+        estado.textContent = `Calculando ${rrNombreMes(ym)}...`;
+        r = await rrCalcularMes(ym, hoy);
+        if(cerrado){
+          try{ await db.collection('resumenResultados').doc(ym).set({version: RR_VERSION, m: r.m, cero: r.cero, guardado: new Date().toISOString()}); }
+          catch(e){ console.warn('No se pudo guardar el mes ' + ym, e); }
+        }
+      }
+      meses.push(r.m);
+      (r.cero.sku || []).forEach(s => {
+        const t = cero.sku[s.sku] || (cero.sku[s.sku] = {sku: s.sku, desc: s.desc, usd: 0, opsN: 0});
+        t.usd += s.usd; t.opsN += s.opsN;
+      });
+      Object.entries(r.cero.fam || {}).forEach(([k, v]) => { cero.fam[k] = (cero.fam[k] || 0) + v; });
+      Object.entries(r.cero.resp || {}).forEach(([k, v]) => { cero.resp[k] = (cero.resp[k] || 0) + v; });
+    }
+    rrCache = {meses, cero, generado: new Date(), nGuardados};
     estado.textContent = '';
     renderResultados();
   }catch(e){
@@ -3379,7 +3507,7 @@ function rrResumen(){
     ceroCuerpo: 'Algunas listas de materiales no coinciden con lo que de verdad se usa. Eso genera descuentos falsos del inventario digital: el sistema saca material que no se usó. Cuando la OP que sí lo necesita intenta consumirlo, ya no hay existencia en el sistema y la línea se queda en 0.',
     ceroNota: `Solo OPs con estado Terminada en Business Central.${ultimo.enCurso ? ` ${MESES_TRANSF[Number(ultimo.ym.slice(5)) - 1]} va a subir conforme se terminen las OPs del mes.` : ''}${ultCerrado && penCerrado && penCerrado.cero > 0 ? ` ${MESES_TRANSF[Number(ultCerrado.ym.slice(5)) - 1]} ${ultCerrado.cero >= penCerrado.cero ? 'sube' : 'baja'} ${Math.abs((ultCerrado.cero / penCerrado.cero - 1) * 100).toFixed(0)} % contra ${MESES_TRANSF[Number(penCerrado.ym.slice(5)) - 1].toLowerCase()}.` : ''}`,
     ceroResp: `Por responsable: ${resp.map(([k, v]) => `${k} ${fmtMoney(v)}`).join(' · ')}. Son ${nSku} materiales distintos.`,
-    ceroEmpezar: top.length ? `Por dónde empezar: ${top[0].desc.trim().toLowerCase()} queda en 0 en ${top[0].ops.size} OPs (${fmtMoney(top[0].usd)}). Cuando un material se repite en 0 en muchas OPs no es un error suelto: es una lista de materiales mal definida que se repite en cada OP. Corregir los ${Math.min(top.length, 6)} materiales de la tabla resuelve ${fmtMoney(top.reduce((s, x) => s + x.usd, 0))}.` : '',
+    ceroEmpezar: top.length ? `Por dónde empezar: ${top[0].desc.trim().toLowerCase()} queda en 0 en ${top[0].opsN} OPs (${fmtMoney(top[0].usd)}). Cuando un material se repite en 0 en muchas OPs no es un error suelto: es una lista de materiales mal definida que se repite en cada OP. Corregir los ${Math.min(top.length, 6)} materiales de la tabla resuelve ${fmtMoney(top.reduce((s, x) => s + x.usd, 0))}.` : '',
     modelos: ['2. Estándares de modelos nuevos:', 'hay que revisar mejor los datos de los modelos nuevos. En ellos se registran variaciones, sobre todo en maderas, entre lo que se usa en realidad y la cantidad estándar que define Ingeniería. Validar la lista de materiales en las primeras OPs de cada modelo nuevo evita que la diferencia se repita en las siguientes.'],
     transf: ['3. Transferencias:', ultTransf ? `en ${MESES_TRANSF[Number(ultTransf.ym.slice(5)) - 1].toLowerCase()} se transfirió el ${fmtP(ultTransf.pctTransf)} de lo que pedía el programa (faltaron ${fmtMoney(ultTransf.noTransf)}). Además, algunas áreas reciben su material en otra ubicación (por ejemplo, LASER en CARP), lo que hace ver faltantes y sobrantes que no son reales.` : 'aún no hay datos completos para medirlas.'],
     medicion: ['4. Medición:', `las transferencias se miden desde ${rrNombreMes(RR_INICIO_TRANSF).toLowerCase()}; antes no se tenían completas. Conviene guardar la calificación cada lunes para que no cambie cuando Business Central mueve fechas.`],
@@ -3401,7 +3529,7 @@ function renderResultados(){
   const maxCero = Math.max(1, ...R.M.map(m => m.cero));
   const li = arr => '<ul style="margin:4px 0 8px 18px; line-height:1.6;">' + arr.map(([b, t]) => `<li><strong>${e(b)}</strong> ${e(t)}</li>`).join('') + '</ul>';
   const celdaC = c => `<td class="num" style="font-weight:700; color:${cfColor(c)};">${c == null ? '<span style="color:var(--muted); font-weight:400;">sin dato</span>' : cfTxt(c)}</td>`;
-  document.getElementById('rrEstado').textContent = `Julio a hoy · calculado el ${rrCache.generado.toLocaleDateString('es-MX')} a las ${rrCache.generado.toLocaleTimeString('es-MX', {hour: '2-digit', minute: '2-digit'})}`;
+  document.getElementById('rrEstado').textContent = `Julio a hoy · calculado el ${rrCache.generado.toLocaleDateString('es-MX')} a las ${rrCache.generado.toLocaleTimeString('es-MX', {hour: '2-digit', minute: '2-digit'})}${rrCache.nGuardados ? ` · ${rrCache.nGuardados} mes(es) cerrados ya guardados (🔄 Recalcular los vuelve a calcular)` : ''}`;
   document.getElementById('rrContenido').innerHTML = `
     <div class="vp-kpis">
       ${kpi('🎯 Calificación global', cfTxt(R.global), cfColor(R.global), 'promedio de Consumo y Transferencias')}
@@ -3435,7 +3563,7 @@ function renderResultados(){
           <div class="field-hint">${e(T.ceroResp)}</div></div>
       </div>
       <table style="margin-top:10px;"><thead><tr><th>SKU</th><th>Material con más $ en 0</th><th style="text-align:right;">$ en 0</th><th style="text-align:right;">OPs</th></tr></thead>
-        <tbody>${R.top.map(s => `<tr><td>${e(s.sku)}</td><td>${e(s.desc)}</td><td class="num">${fmtMoney(s.usd)}</td><td class="num">${s.ops.size}</td></tr>`).join('')}</tbody></table>
+        <tbody>${R.top.map(s => `<tr><td>${e(s.sku)}</td><td>${e(s.desc)}</td><td class="num">${fmtMoney(s.usd)}</td><td class="num">${s.opsN}</td></tr>`).join('')}</tbody></table>
       <p style="margin:8px 0; line-height:1.6;"><strong>${e(T.ceroEmpezar)}</strong></p>
       ${[T.modelos, T.transf, T.medicion].map(([b, t]) => `<p style="margin:6px 0; line-height:1.6;"><strong>${e(b)}</strong> ${e(t)}</p>`).join('')}
     </div>
@@ -3563,7 +3691,7 @@ function descargarResultadosPDF(){
   y = Math.max(y + doc.splitTextToSize(T.ceroNota, mitad).length * 2.8, yDer + 8) + 2;
   tabla({
     head: [['SKU', 'Material con más $ en 0', '$ en 0', 'OPs']],
-    body: R.top.map(s => [s.sku, s.desc, fmtMoney(s.usd), String(s.ops.size)]),
+    body: R.top.map(s => [s.sku, s.desc, fmtMoney(s.usd), String(s.opsN)]),
     columnStyles: {2: {halign: 'right'}, 3: {halign: 'right'}}
   });
   parrafo('', T.ceroEmpezar);
@@ -3576,7 +3704,7 @@ function descargarResultadosPDF(){
   doc.save(`Reporte_Resultados_${R.M[0].ym}_a_${R.ultimo.hasta}.pdf`);
 }
 
-document.getElementById('rrActualizar').addEventListener('click', () => { rrCache = null; cargarResultados(); });
+document.getElementById('rrActualizar').addEventListener('click', () => { rrCache = null; cargarResultados(true); });
 document.getElementById('rrPDF').addEventListener('click', descargarResultadosPDF);
 
 /* ---------- Informe PDF: Balance de Transferencias vs. Consumo ---------- */
@@ -4492,7 +4620,8 @@ async function cargarConsumoCero(){
   const desde = document.getElementById('ceroDesde').value, hasta = document.getElementById('ceroHasta').value;
   if(!desde || !hasta || desde > hasta){ tb.innerHTML = '<tr><td colspan="9" style="color:var(--bad); padding:16px;">Revisa las fechas.</td></tr>'; return; }
   if(!Object.keys(ESTANDARES_OP).length) await refrescarDatosPrograma();
-  const fechas = [...new Set(Object.values(ESTANDARES_OP).map(s => s.fechaVenc).filter(f => f && f >= desde && f <= hasta))].sort();
+  await asegurarEstandaresDesde(sumarDiasISO(desde, -10));
+  const fechas = [...estandaresPorFecha().keys()].filter(f => f >= desde && f <= hasta).sort();
   const programas = [], lineas = [];
   for(const f of fechas){
     const ls = await construirProgramaDia(f);
@@ -5075,6 +5204,7 @@ async function commitEnLotes(db, operaciones){
 
 async function cargarEstandaresDesdeArchivo(file, statusEl){
   statusEl.innerHTML = '<div class="status-msg info">Leyendo archivo de estándares...</div>';
+  await asegurarEstandaresCompletos(); // la reconciliación compara contra todo el catálogo
 
   const rows = await leerExcelComoJSON(file);
   const registros = {};
@@ -5286,11 +5416,7 @@ function calcularDiasPrograma(){
   // tiene esa fecha como Fecha vencimiento (fechaVenc). Sirve para saber
   // cuales dias entre semana fueron "de recuperacion" (sin programa) y
   // saltarlos al contar dias habiles hacia atras.
-  const dias = new Set();
-  Object.values(ESTANDARES_OP).forEach(std=>{
-    if(std.fechaVenc) dias.add(std.fechaVenc);
-  });
-  return dias;
+  return new Set(estandaresPorFecha().keys());
 }
 function esFinDeSemana(fechaISO){
   const dow = new Date(fechaISO + 'T00:00:00').getDay();
@@ -5444,6 +5570,7 @@ document.getElementById('btnLimpiarEstandaresViejos').addEventListener('click', 
     statusEl.innerHTML = '<div class="status-msg err">Selecciona una fecha primero</div>';
     return;
   }
+  await asegurarEstandaresCompletos();
   const aEliminar = Object.entries(ESTANDARES_OP).filter(([key, std]) => std.fechaVenc && std.fechaVenc < fechaLimite);
   if(aEliminar.length === 0){
     statusEl.innerHTML = '<div class="status-msg info">No se encontraron líneas de Estándares con fecha anterior a esa.</div>';
@@ -5518,6 +5645,7 @@ document.getElementById('btnEliminarOPsCanceladas').addEventListener('click', as
   statusEl.innerHTML = '<div class="status-msg info">Eliminando...</div>';
 
   // 1) Encontrar y borrar todas las lineas OP+SKU del catalogo de Estandares
+  await asegurarEstandaresCompletos();
   const keysABorrar = Object.keys(ESTANDARES_OP).filter(key => opsLista.includes(key.split('__')[0]));
   const opsEncontradas = new Set(keysABorrar.map(k=>k.split('__')[0]));
   const opsNoEncontradas = opsLista.filter(op => !opsEncontradas.has(op));
@@ -5593,6 +5721,7 @@ document.getElementById('btnRepararFechas').addEventListener('click', async ()=>
 
     // 2) Corregir tambien las lineas ya guardadas en el catalogo de Estandares
     //    para esas mismas OPs, para que dejen de mostrar la fecha equivocada.
+    await asegurarEstandaresCompletos();
     const lineasACorregir = Object.entries(ESTANDARES_OP).filter(([key, std])=>{
       const opDeKey = key.split('__')[0];
       return fechaCorrectaPorOP[opDeKey] != null && std.fechaVenc !== fechaCorrectaPorOP[opDeKey];
@@ -7139,10 +7268,12 @@ function lunesDeSemana(fechaISO){
 }
 
 async function construirProgramaDia(fechaD){
+  // Días hábiles hacia atrás (fecha esperada por fase) necesitan unos días antes del programa
+  if(!estCubre(sumarDiasISO(fechaD, -10))) await asegurarEstandaresDesde(sumarDiasISO(fechaD, -10));
   const diasPrograma = calcularDiasPrograma();
 
   const lineas = [];
-  Object.entries(ESTANDARES_OP).forEach(([key, std])=>{
+  (estandaresPorFecha().get(fechaD) || []).map(k => [k, ESTANDARES_OP[k]]).filter(([k, s]) => s).forEach(([key, std])=>{
     if(std.fechaVenc !== fechaD) return;
     const partes = key.split('__');
     const noOP = partes[0], noComponente = partes.slice(1).join('__');
@@ -7230,7 +7361,7 @@ async function refrescarDatosPrograma(){
   const ahora = new Date();
   const horaTxt = ahora.toLocaleDateString('es-MX') + ' ' + ahora.toLocaleTimeString('es-MX', {hour:'2-digit', minute:'2-digit', second:'2-digit'});
   const infoEl = document.getElementById('ultimaActualizacionInfo');
-  if(infoEl) infoEl.textContent = `Datos actualizados: ${horaTxt} (${Object.keys(ESTANDARES_OP).length} líneas de Estándares en catálogo)`;
+  if(infoEl) infoEl.textContent = `Datos actualizados: ${horaTxt} (${textoCatalogoEstandares()})`;
   return horaTxt;
 }
 
@@ -8569,7 +8700,8 @@ async function verListaCompletaProgramas(){
   document.getElementById('programa-nivel-lista-completa').classList.remove('hidden');
   document.getElementById('tablaListaCompletaProgramas').innerHTML = '<tr><td colspan="7" style="text-align:center; color:var(--muted); padding:16px;">Cargando todos los Programas, esto puede tardar unos segundos...</td></tr>';
 
-  const fechas = [...new Set(Object.values(ESTANDARES_OP).map(std=>std.fechaVenc))].filter(Boolean).sort().reverse();
+  await asegurarEstandaresCompletos();
+  const fechas = [...estandaresPorFecha().keys()].sort().reverse();
 
   const filas = [];
   for(const fecha of fechas){
@@ -8979,25 +9111,15 @@ document.getElementById('btnExportProgramaFase').addEventListener('click', ()=>{
   // La app siempre abre en Calificación (decisión del dueño, 2026-12-11).
   mostrarTab('tab-calificacion'); marcarSidebarActivo('sbCalificacion');
   document.getElementById('cfTbody').innerHTML = '<tr><td colspan="14" class="vp-vacio">Cargando datos...</td></tr>';
-  await cargarFasesDesdeDB();
-  await cargarRazonesDesdeDB();
-  await cargarExcepcionesDesdeDB();
-  await cargarModoPorLineaDesdeDB();
-  await cargarRazonesPorLineaDesdeDB();
-  await cargarNotasPorOPDesdeDB();
-  await cargarComentariosResumenOPs();
-  await cargarMaterialesConAhorroDesdeDB();
-  await cargarUmbralDesdeDB();
-  await cargarEstandaresDesdeDB();
-  await cargarAvanceDesdeDB();
-  await cargarRechazosCalidadDesdeDB();
-  await cargarFechaOriginalOPDesdeDB();
-  await cargarRazonesExcluidasTopOPsDesdeDB();
-  await cargarSkusExcluidosDesdeDB();
+  // Todo en paralelo (antes era uno por uno)
+  await Promise.all([cargarFasesDesdeDB(), cargarRazonesDesdeDB(), cargarExcepcionesDesdeDB(), cargarModoPorLineaDesdeDB(),
+    cargarRazonesPorLineaDesdeDB(), cargarNotasPorOPDesdeDB(), cargarComentariosResumenOPs(), cargarMaterialesConAhorroDesdeDB(),
+    cargarUmbralDesdeDB(), cargarEstandaresDesdeDB(), cargarAvanceDesdeDB(), cargarRechazosCalidadDesdeDB(),
+    cargarFechaOriginalOPDesdeDB(), cargarRazonesExcluidasTopOPsDesdeDB(), cargarSkusExcluidosDesdeDB()]);
   if(Object.keys(CENTRO_A_FASE).length===0) CENTRO_A_FASE = {...FASES_DEFAULT};
   if(RAZONES.length===0) RAZONES = [...RAZONES_DEFAULT];
   const ahoraInit = new Date();
-  document.getElementById('ultimaActualizacionInfo').textContent = `Datos cargados al abrir: ${ahoraInit.toLocaleDateString('es-MX')} ${ahoraInit.toLocaleTimeString('es-MX', {hour:'2-digit', minute:'2-digit', second:'2-digit'})} (${Object.keys(ESTANDARES_OP).length} líneas de Estándares en catálogo) — dale a "Actualizar Datos" si subiste algo nuevo desde otra pestaña.`;
+  document.getElementById('ultimaActualizacionInfo').textContent = `Datos cargados al abrir: ${ahoraInit.toLocaleDateString('es-MX')} ${ahoraInit.toLocaleTimeString('es-MX', {hour:'2-digit', minute:'2-digit', second:'2-digit'})} (${textoCatalogoEstandares()}) — dale a "Actualizar Datos" si subiste algo nuevo desde otra pestaña.`;
   renderSemanaPrograma();
   irACalificacion();
 })();
