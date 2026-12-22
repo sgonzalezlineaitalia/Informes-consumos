@@ -376,6 +376,7 @@ select.razon.empty{border-color:var(--warn); background:#fbf0dd;}
           Resumen Semanal Estándar
           <button class="btn primary" id="btnDescargarResumenSemanal" style="font-size:12px; padding:6px 14px;">⬇ Descargar Resumen Semanal (Excel)</button>
           <button class="btn primary" id="btnDescargarResumenSemanalPDF" style="font-size:12px; padding:6px 14px; background:var(--bad); border-color:var(--bad);">📄 Descargar Reporte PDF</button>
+          <button class="btn primary" id="btnReporteHTMLSemana" onclick="descargarReporteHTML('semana', this)" style="font-size:12px; padding:6px 14px; background:#0E7C86; border-color:#0E7C86;" title="Un solo archivo interactivo: se abre sin internet y se puede mandar por correo">🌐 Descargar reporte HTML</button>
         </div>
 
         <div class="alertrow" style="margin-bottom:16px; grid-template-columns:1fr 1fr 1fr;">
@@ -667,6 +668,7 @@ select.razon.empty{border-color:var(--warn); background:#fbf0dd;}
           Resumen Mensual Estándar
           <button class="btn primary" id="btnDescargarResumenMensual" style="font-size:12px; padding:6px 14px;">⬇ Descargar Resumen Mensual (Excel)</button>
           <button class="btn primary" id="btnDescargarResumenMensualPDF" style="font-size:12px; padding:6px 14px; background:var(--bad); border-color:var(--bad);">📄 Descargar Reporte PDF</button>
+          <button class="btn primary" id="btnReporteHTMLMes" onclick="descargarReporteHTML('mes', this)" style="font-size:12px; padding:6px 14px; background:#0E7C86; border-color:#0E7C86;" title="Un solo archivo interactivo: se abre sin internet y se puede mandar por correo">🌐 Descargar reporte HTML</button>
           <button class="btn" id="btnToggleTodoMes" style="font-size:12px; padding:6px 14px; margin-left:auto;">👁 Ver Todo (con OPM y líneas en 0)</button>
         </div>
 
@@ -7821,6 +7823,79 @@ async function renderSemanaPrograma(){
   };
 }
 
+/* ---------- Reporte HTML interactivo (2026-12-22) ----------
+   Botón en Vista por Programa (semana en pantalla) y en Resumen Mensual (mes en pantalla). Descarga un solo
+   archivo con los datos adentro. El diseño y sus cálculos están en el bloque plantillaReporteHTML (al final del archivo);
+   aquí solo se juntan los datos con las mismas funciones de las pantallas. */
+async function datosReporteHTML(modo){
+  const ym = currentMesProgramaFecha.slice(0, 7);
+  const desde = modo === 'mes' ? ym + '-01' : lunesDeSemana(currentSemanaProgramaFecha);
+  const hasta = modo === 'mes' ? ultimoDiaDeMesISO(ym) : sumarDiasISO(desde, 4);
+  tsDiasCache.clear();
+  const porDia = [];
+  for(let d = desde; d <= hasta; d = sumarDiasISO(d, 1)) if(!esFinDeSemana(d)) porDia.push([d, await tsLineasDia(d)]);
+  const S = [], pos = new Map(), L = [], dp = calcularDiasPrograma();
+  const s = v => { v = String(v ?? ''); if(!pos.has(v)){ pos.set(v, S.length); S.push(v); } return pos.get(v); };
+  const q = n => Math.round(n * 10000) / 10000;
+  porDia.forEach(([d, lineas]) => lineas.forEach(l => {
+    const av = AVANCE_OP[safeDocId(l.noOP)] || AVANCE_OP[l.noOP] || null;
+    const excluida = l.razonAutomatica || (l.razon && RAZONES_EXCLUIDAS_TOP_OPS.has(l.razon));
+    const perdonado = l.realUSD > l.estandarUSD && l.permiteAhorro && Math.abs(l.pct) < UMBRAL;
+    L.push([s(d), s(l.noOP), s(l.modelo), s(l.noComponente), s(l.descripcion), s(l.ruta), s(responsableMaterial(l.descripcion)), s(familiaMaterialAcum(l.descripcion)), s(l.razon), s(cfSigHabil(cfFechaUso(l, d, dp))),
+      estadoAbrev(l.estado) === 'T' ? 1 : 0, av && av.cant > 0 ? Math.round(1000 * av.cantTerminada / av.cant) / 10 : null,
+      q(l.cantidadEstandar), q(l.cantidadReal), q(l.estandarUSD), q(l.realUSD), esOPExcluidaDelFiltroAvance(l.noOP) ? 1 : 0, excluida ? 1 : 0, perdonado ? 1 : 0,
+      (av ? (av.cant > 0 && av.cantTerminada >= av.cant) : true) ? 1 : 0, l.cantidadReal !== 0 && categoriaFaltante(l) ? 1 : 0]);
+  }));
+  if(!L.length) return null;
+  const info = (document.getElementById('ultimaActualizacionInfo').textContent.match(/: (.*?) \(/) || [])[1];
+  return {modo, desde, hasta, generado: info || new Date().toLocaleString('es-MX'), S, L, T: await transfReporteHTML(modo, desde, hasta)};
+}
+// Transferencias: acumulado del mes partido por semanas (lunes a domingo) y, en el reporte semanal, la semana lunes-viernes.
+async function transfReporteHTML(modo, desde, hasta){
+  if(hasta.slice(0, 7) < RR_INICIO_TRANSF) return null; // antes no se tenían completas
+  await cargarTransferenciasDesdeDB();
+  const ini = hasta.slice(0, 7) + '-01', viernes = sumarDiasISO(lunesDeSemana(fechaLocalHoyISO()), 4);
+  // Mes en curso: hasta el viernes de esta semana, igual que el acumulado de Transferencias semanales.
+  const fin = modo === 'mes' && viernes >= ini && viernes < hasta ? viernes : hasta;
+  const cat = {}, avisos = new Set(), q = n => Math.round(n * 10000) / 10000;
+  const periodo = async (a, b) => {
+    const p = await calcularTransfPeriodo(a, b), filas = [];
+    p.avisos.forEach(x => avisos.add(x));
+    [[p.principales, 1], [p.internos, 0]].forEach(([arr, tr]) => arr.forEach(r => {
+      if(!cat[r.sku]) cat[r.sku] = [r.desc, r.familia, responsableMaterial(r.desc), tr];
+      filas.push([r.sku, q(r.tCant), q(r.tUSD), q(r.eCant), q(r.eUSD), q(r.rCant), q(r.rUSD)]);
+    }));
+    return {desde: a, hasta: b, f: filas};
+  };
+  const semanas = [];
+  for(let a = ini; a <= fin;){
+    let b = sumarDiasISO(lunesDeSemana(a), 6);
+    if(esFinDeSemana(a)) b = sumarDiasISO(b, 7); // el mes empieza en fin de semana: se junta con la primera semana
+    if(b > fin) b = fin;
+    semanas.push(await periodo(a, b));
+    a = sumarDiasISO(b, 1);
+  }
+  return {cat, semanas, sem: modo === 'semana' ? await periodo(desde, hasta) : null, avisos: [...avisos]};
+}
+async function descargarReporteHTML(modo, btn){
+  const texto = btn.textContent;
+  btn.disabled = true; btn.textContent = 'Generando...';
+  try{
+    const datos = await datosReporteHTML(modo);
+    if(!datos){ alert(modo === 'mes' ? 'No hay programas cargados en este mes.' : 'No hay programas cargados en esta semana.'); return; }
+    const html = document.getElementById('plantillaReporteHTML').textContent.trim().replace(/<\\\/script>/g, '</' + 'script>')
+      .replace('__DATOS__', () => JSON.stringify(datos).replace(/</g, '\\u003c'));
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([html], {type: 'text/html;charset=utf-8'}));
+    a.download = modo === 'mes' ? `Reporte_Consumo_${datos.desde.slice(0, 7)}.html` : `Reporte_Consumo_${datos.desde}_al_${datos.hasta}.html`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }catch(e){
+    console.error('descargarReporteHTML', e);
+    alert('No se pudo generar el reporte: ' + (e.message || e));
+  }finally{ tsDiasCache.clear(); btn.disabled = false; btn.textContent = texto; }
+}
+
 let sortStateResumenOP = {key:'pendienteReal', dir:-1};
 
 function renderResumenPorOP(){
@@ -9336,6 +9411,360 @@ document.addEventListener('keydown', e => { if(e.key === 'Escape') ftCerrar(); }
 window.addEventListener('resize', ftCerrar);
 document.addEventListener('scroll', e => { if(ftPop && !ftPop.contains(e.target)) ftCerrar(); }, true);
 ftEscanear();
+</script>
+<script type="text/plain" id="plantillaReporteHTML">
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reporte de Consumo de Materiales</title>
+<style>
+:root{--navy:#1F3A5F;--side:#0b3d6e;--teal:#0E7C86;--tx:#111827;--mu:#5f6774;--ln:#E5E7EB;--bg:#F3F4F6;--ac:#1F3A5F;--bad:#D64545;--good:#2E9E5B;--amber:#E8A317;--r:12px}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+[hidden]{display:none!important}
+.app{display:flex;min-height:100vh}
+.side{position:sticky;top:0;align-self:flex-start;flex:0 0 240px;height:100vh;overflow:auto;background:var(--side);color:#fff;padding:20px 14px}
+.brand{padding:0 8px 16px;border-bottom:1px solid rgba(255,255,255,.18);margin-bottom:12px}
+.brand b{display:block;font-size:18px;line-height:1.25;margin-bottom:4px}.brand span{font-size:12.5px;color:#d5e0ec}
+.side a{display:block;color:#e8eef6;text-decoration:none;padding:9px 12px;border-radius:8px;margin:2px 0;font-size:14.5px}
+.side a:hover{background:rgba(255,255,255,.1)}.side a.on{background:#fff;color:var(--side);font-weight:700}
+.cont{flex:1 1 auto;min-width:0}
+.w{max-width:1080px;margin:0 auto;padding:0 18px}
+header{background:var(--navy);color:#fff;padding:20px 0 18px}
+h1{margin:0 0 2px;font-size:26px;line-height:1.2}
+header .sub{color:#CBD5E1;font-size:14px;margin:0 0 10px}
+.badge{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:3px 10px;background:#D6EEF0;color:#0A5C64;white-space:nowrap}
+.badge.navy{background:#DDE6F2;color:var(--navy)}.badge.ambar{background:#FCEFCB;color:#7a5000}
+header .badge{background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.25)}
+h2{font-size:19px;margin:0 0 6px;color:var(--navy)}
+h3{font-size:15px;margin:0;color:var(--navy)}
+.num{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--navy);color:#fff;font-weight:800;font-size:14px;margin-right:8px;vertical-align:1px}
+p{margin:0}.mu{color:var(--mu)}.ch{font-size:12.5px}
+.barra{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--ln);padding:10px 0}
+.barra .w{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.seg{display:inline-flex;gap:6px;flex-wrap:wrap}
+.seg button,.pill{border:1px solid #cfd5dd;background:#fff;color:var(--tx);border-radius:999px;padding:7px 15px;font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.seg button:hover,.pill:hover{border-color:var(--navy)}
+.seg button[aria-pressed=true]{background:var(--navy);border-color:var(--navy);color:#fff}
+.pill[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:#fff}
+.barra .div{width:1px;height:24px;background:#cfd5dd;margin:0 4px}
+#filtros{display:flex;flex-wrap:wrap;gap:8px;flex-basis:100%}
+select,input{font:inherit;font-size:14px;padding:7px 10px;border:1px solid #cfd5dd;border-radius:8px;background:#fff;color:var(--tx)}
+input{flex:1;min-width:180px}
+:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+section{background:#fff;border-radius:var(--r);box-shadow:0 1px 2px rgba(17,24,39,.08),0 0 0 1px rgba(17,24,39,.04);padding:18px;margin:18px 0;scroll-margin-top:70px}
+#resumen{background:none;box-shadow:none;padding:0}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.kp{background:#fff;border:1px solid var(--ln);border-top:4px solid var(--navy);border-radius:10px;padding:12px 14px}
+.kp b{display:block;font-size:26px;line-height:1.2;color:var(--navy);font-variant-numeric:tabular-nums}
+.res{font-size:15.5px;line-height:1.55;max-width:80ch;margin:0 0 12px}
+.don{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 12px}
+.don>div{display:flex;gap:14px;align-items:center;background:var(--bg);border-radius:10px;padding:10px 14px}
+.don svg{flex:0 0 96px}.don text{font-size:19px;font-weight:800;fill:var(--navy)}
+.don b{color:var(--navy)}
+details.caja{border-radius:var(--r);box-shadow:0 0 0 1px rgba(17,24,39,.1);margin:8px 0 0;overflow:hidden}
+details.caja>summary{display:flex;gap:10px;align-items:center;padding:11px 14px;cursor:pointer;list-style:none;font-weight:700}
+details.caja>summary::-webkit-details-marker{display:none}
+details.caja>summary:hover{background:var(--bg)}
+details.caja>summary .mu{margin-left:auto;font-weight:400;font-size:13px;text-align:right}
+details.caja>summary::after{content:"";flex:0 0 auto;width:9px;height:9px;border-right:2px solid var(--mu);border-bottom:2px solid var(--mu);transform:rotate(-45deg);margin-left:4px}
+details.caja>summary:not(:has(.mu))::after{margin-left:auto}
+details.caja[open]>summary::after{transform:rotate(45deg)}
+.den{padding:12px 14px 14px;border-top:1px solid var(--ln)}
+.tab{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{background:var(--bg);color:#374151;text-align:left;font-size:12.5px;font-weight:700;padding:7px 8px;border-bottom:1px solid var(--ln);white-space:nowrap}
+td{padding:7px 8px;border-bottom:1px solid var(--ln);vertical-align:top}
+.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.ab{cursor:pointer}tr.ab:hover>td{background:#f8fafb}
+tr.ab>td:first-child::before{content:"▸";display:inline-block;width:16px;color:var(--mu)}
+tr.ab[aria-expanded=true]>td:first-child::before{content:"▾"}
+tr.det>td{background:#f8fafb;padding:6px 8px 12px 24px}
+tr.tot td{font-weight:700}tr.int td{color:var(--mu)}tr.sel td{background:#E3F1F2}
+.g{color:#b93434;font-weight:600}.a{color:#217a45;font-weight:600}.c{color:#8A5B00;font-weight:600}
+.kp b.g{color:#b93434}.kp b.a{color:#217a45}
+.fila{display:grid;grid-template-columns:120px 1fr;gap:12px;align-items:center;padding:4px 0}
+.eje{position:relative;height:34px}
+.eje .b{position:absolute;top:9px;height:16px}
+.eje .z{position:absolute;top:0;bottom:0;width:1px;background:#9CA3AF}
+.eje .v{position:absolute;top:7px;font-size:12.5px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.bg{background:var(--bad);border-radius:0 4px 4px 0}.ba{background:var(--good)}
+.bc{background:repeating-linear-gradient(45deg,var(--amber) 0 4px,#f5d48c 4px 8px)}
+.izq{border-radius:4px 0 0 4px}
+.mv{display:none;font-size:12.5px;color:var(--mu)}
+.ley{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12.5px;color:var(--mu);margin-bottom:6px}
+.ley i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-2px}
+.sit{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px}
+.sit button{text-align:left;font:inherit;color:inherit;background:var(--bg);border:1px solid transparent;border-radius:10px;padding:11px 13px;cursor:pointer}
+.sit button:hover{border-color:var(--teal)}.sit button[aria-pressed=true]{border-color:var(--teal);background:#E3F1F2}
+.sit b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+.cab{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;margin-bottom:8px}
+.cab .seg button{padding:5px 12px;font-size:13px}
+.mas{margin-top:10px;font:inherit;font-size:14px;background:#fff;border:1px solid #cfd5dd;border-radius:999px;padding:6px 14px;cursor:pointer;color:var(--navy)}
+.nota{font-size:12.5px;color:var(--mu);margin-top:8px;max-width:95ch}
+.vacio{padding:14px 8px;color:var(--mu)}
+#tip{position:fixed;pointer-events:none;background:var(--tx);color:#fff;padding:7px 10px;border-radius:6px;font-size:12.5px;max-width:300px;display:none;z-index:9}
+footer{padding:2px 0 40px;font-size:12.5px;color:var(--mu)}footer p{max-width:100ch;margin-bottom:6px}
+@media(max-width:900px){.app{display:block}.side{position:static;height:auto;padding:12px 14px}.brand{display:none}.side nav{display:flex;flex-wrap:wrap;gap:4px}.side a{padding:6px 10px;margin:0;font-size:13.5px}}
+@media(max-width:760px){h1{font-size:21px}.kpis,.sit{grid-template-columns:repeat(2,minmax(0,1fr))}.don{grid-template-columns:1fr}.kp b{font-size:20px}.barra{position:static}.barra .div{display:none}.fila{grid-template-columns:1fr;gap:0}.eje{height:26px}.eje .v{display:none}.mv{display:block}section{padding:14px}}
+@media print{body,.app{background:#fff;display:block}.side,.barra,.mas{display:none}header{background:#fff;color:#000;padding:0}header .sub{color:#444}header .badge{color:#000}section,.kp{break-inside:avoid}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+</style>
+</head>
+<body>
+<div class="app">
+<aside class="side"><div class="brand"><b>Reporte de Consumo de Materiales</b><span id="lado"></span></div>
+<nav aria-label="Secciones"><a href="#resumen" class="on">Resumen</a><a href="#consumo">Consumo contra estándar</a><a href="#transf" id="navT">Transferencias</a><a href="#ceros">Consumos en 0</a></nav></aside>
+<div class="cont">
+<header><div class="w"><h1>Reporte de Consumo de Materiales</h1><p class="sub" id="sub"></p><span class="badge" id="corte"></span></div></header>
+<div class="barra"><div class="w">
+  <div class="seg" id="vista" role="group" aria-label="Forma de ver el reporte">
+    <button data-v="sin">Sin consumos en 0</button><button data-v="con">Con consumos en 0</button>
+  </div>
+  <span class="div"></span>
+  <button class="pill" id="btnT" aria-pressed="true">Transferencias</button>
+  <button class="pill" id="btnF" aria-expanded="false" aria-controls="filtros">Filtrar</button>
+  <div id="filtros" hidden>
+  <select id="fDia" aria-label="Día del programa"></select>
+  <select id="fResp" aria-label="Responsable"><option value="">Todos los responsables</option><option>Stephany</option><option>Ismael</option></select>
+  <select id="fFam" aria-label="Grupo de material"></select>
+  <input id="fTxt" type="search" placeholder="Buscar OP, SKU, material, modelo o área" aria-label="Buscar">
+  </div>
+</div></div>
+<main class="w">
+  <section id="resumen"><div class="kpis" id="kpis"></div></section>
+
+  <section id="consumo">
+    <h2><span class="num">1</span>Consumo contra estándar</h2>
+    <p class="res" id="res1"></p>
+    <div class="don" id="just"></div>
+    <details class="caja"><summary><span class="badge">OPs</span>Top 10 de OPs con más desviación <span class="mu" id="s2"></span></summary><div class="den"><div class="cab"><span class="mu ch">Selecciona una OP para ver sus materiales.</span>
+      <div class="seg" id="tipoOP" role="group" aria-label="Tipo"><button data-v="">Todas</button><button data-v="g">Gasto</button><button data-v="a">Ahorro</button></div></div>
+      <div class="tab" id="tOP"></div></div></details>
+    <details class="caja"><summary><span class="badge">Razones</span>Razones más usadas <span class="mu" id="s4"></span></summary><div class="den"><p class="mu ch">Selecciona una razón para ver dónde se usó.</p><div class="tab" id="tRaz"></div></div></details>
+    <details class="caja"><summary><span class="badge">Material</span>Desviación por grupo de material <span class="mu" id="s1"></span></summary><div class="den"><div class="ley" id="ley"></div><div id="graf"></div></div></details>
+    <details class="caja"><summary><span class="badge navy">Vistas</span>Por qué cambian los números entre las dos vistas</summary><div class="den tab"><table><tbody id="puente"></tbody></table></div></details>
+  </section>
+
+  <section id="transf">
+    <h2><span class="num">2</span>Transferencias</h2>
+    <p class="res" id="resT"></p>
+    <div class="tab"><table id="tPer"></table></div>
+    <details class="caja"><summary><span class="badge">Mes</span><span id="hMes"></span></summary><div class="den"><div class="tab" id="tMes"></div></div></details>
+    <details class="caja"><summary><span class="badge">Mes</span><span id="hSems"></span></summary><div class="den"><div class="tab" id="tSems"></div></div></details>
+    <details class="caja" id="cSem"><summary><span class="badge navy">Semana</span><span id="hSem"></span></summary><div class="den"><div class="tab" id="tSem"></div></div></details>
+    <p class="nota" id="notaT"></p>
+  </section>
+
+  <section id="ceros">
+    <h2><span class="num" id="nCeros">3</span>Consumos en 0</h2>
+    <p class="res" id="res2"></p>
+    <details class="caja"><summary><span class="badge ambar">En 0</span>Por situación, material y OP <span class="mu" id="s3"></span></summary><div class="den">
+      <p class="mu ch" style="margin-bottom:10px">Selecciona un recuadro para ver solo esas líneas.</p>
+      <div class="sit" id="sit"></div>
+      <div class="cab"><h3 id="hCero"></h3>
+        <div class="seg" id="porCero" role="group" aria-label="Agrupar"><button data-v="mat">Por material</button><button data-v="op">Por OP</button></div></div>
+      <div class="tab" id="tCero"></div></div></details>
+  </section>
+</main>
+<footer class="w" id="pie"></footer>
+</div></div>
+<div id="tip" role="status"></div>
+<script id="datos" type="application/json">__DATOS__<\/script>
+<script>
+const D = JSON.parse(document.getElementById('datos').textContent);
+const K = ['d','op','mod','sku','desc','area','resp','fam','razon','lim','term','av','ce','cr','est','real','opm','exc','perd','c100','falt'], MESR = D.modo === 'mes';
+// Los primeros 10 campos son texto y vienen como posición en D.S, para que el archivo pese menos.
+const L = D.L.map(r => { const o = {}; K.forEach((k, i) => o[k] = i < 10 ? D.S[r[i]] : r[i]); o.dif = o.real - o.est; o.cero = o.cr === 0;
+  o.sit = !o.cero ? '' : o.term ? 'term' : o.av == null ? 'nd' : o.av < 100 ? 'prod' : 'cien'; return o; });
+const E = {vista:'sin', tipo:'', por:'mat', sit:'', nOP:10, nCero:15, transf:!!D.T};
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const f$ = n => '$' + Math.round(Math.abs(n)).toLocaleString('en-US');
+const fn = n => n.toLocaleString('en-US', {maximumFractionDigits:2});
+const plano = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+const DIAS = ['domingo','lunes','martes','miércoles','jueves','viernes','sábado'], MES = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+const fd = iso => { const [y,m,d] = iso.split('-').map(Number); return DIAS[new Date(y,m-1,d).getDay()] + ' ' + d + '-' + MES[m-1]; };
+const suma = (a, k) => a.reduce((s, l) => s + l[k], 0);
+const gasto = a => a.reduce((s, l) => s + (l.dif > 0 && !l.perd ? l.dif : 0), 0);
+const ahorro = a => a.reduce((s, l) => s + (!l.cero && !l.falt && l.dif < 0 ? -l.dif : 0), 0);
+const incompleto = a => a.reduce((s, l) => s + (!l.cero && l.falt ? -l.dif : 0), 0);
+const enCero = a => a.reduce((s, l) => s + (l.cero ? l.est : 0), 0);
+const nOps = a => new Set(a.map(l => l.op)).size;
+const agrupa = (a, k) => { const m = new Map(); a.forEach(l => { const x = l[k]; m.has(x) ? m.get(x).push(l) : m.set(x, [l]); }); return [...m]; };
+const plural = (n, s, p) => n.toLocaleString('en-US') + ' ' + (n === 1 ? s : p);
+const sinCero = l => !l.cero && !l.opm;
+const bal = n => Math.abs(n) < .5 ? '<span>$0</span>' : n > 0 ? `<span class="g">Gasto ${f$(n)}</span>` : `<span class="a">Ahorro ${f$(n)}</span>`;
+const balZ = (n, z) => z < .5 || n > 0 ? bal(n) : Math.abs(-n - z) < .5 ? `<span class="c">En 0 ${f$(z)}</span>` : (z > -n ? `<span class="c">Diferencia ${f$(n)}</span>` : bal(n)) + `<div class="mu ch">incluye ${f$(z)} en 0</div>`;
+const SIT = {term:['OP ya Terminada','Business Central ya la cerró y el material sigue en 0'], cien:['OP al 100 %, sin cerrar','Ya se produjo; falta registrar el consumo'], prod:['OP aún en producción','El avance todavía no llega al 100 %'], nd:['Sin dato de avance','La OP no aparece en el Avance; casi siempre son OPM y OPP']};
+
+const pct = (a, b) => b > .005 ? (a / b * 100).toFixed(0) + ' %' : '0 %';
+// % OPs consumidas: OPs al 100 % (o que ya no salen en el Avance) con todo su material consumido, o ya Terminadas
+function consumidas(a){
+  const x = agrupa(a, 'op').filter(([, y]) => y[0].c100), ok = x.filter(([, y]) => y.every(l => l.cr > 0) || y.some(l => l.term));
+  return {n:x.length, ok:ok.length, pct:x.length ? (ok.length / x.length * 100).toFixed(1) : '0.0'};
+}
+function base(){
+  const q = plano($('fTxt').value.trim()), d = $('fDia').value, r = $('fResp').value, f = $('fFam').value;
+  return L.filter(l => (!d || l.d === d) && (!r || l.resp === r) && (!f || l.fam === f) && (!q || plano([l.op,l.sku,l.desc,l.mod,l.area].join(' ')).includes(q)));
+}
+function lineasHTML(a, conOP){
+  const M = 60, x = a.slice().sort((p, q) => Math.abs(q.dif) - Math.abs(p.dif));
+  return `<table><thead><tr>${conOP ? '<th>OP</th>' : ''}<th>Material</th><th>Área</th><th class="n">Cant. estándar</th><th class="n">Cant. real</th><th class="n">$ Estándar MP</th><th class="n">$ Real MP</th><th class="n">Diferencia</th><th>Razón</th></tr></thead><tbody>` +
+    x.slice(0, M).map(l => `<tr>${conOP ? `<td>${esc(l.op)}<div class="mu ch">${esc(l.mod)}</div></td>` : ''}<td>${esc(l.desc)}<div class="mu ch">${esc(l.sku)}</div></td><td>${esc(l.area)}</td><td class="n">${fn(l.ce)}</td><td class="n">${fn(l.cr)}</td><td class="n">${f$(l.est)}</td><td class="n">${f$(l.real)}</td><td class="n">${l.cero ? `<span class="c">En 0 ${f$(l.est)}</span>` : bal(l.dif)}</td><td class="ch">${esc(l.razon) || '<span class="mu">Sin razón</span>'}</td></tr>`).join('') + '</tbody></table>' + (x.length > M ? `<p class="mu ch">Las ${M} líneas con más desviación, de ${x.length.toLocaleString('en-US')}.</p>` : '');
+}
+function abrible(cont, cols, filas, detalle, n, clave){
+  if(!filas.length){ $(cont).innerHTML = '<div class="vacio">No hay datos con estos filtros.</div>'; return; }
+  $(cont).innerHTML = `<table><thead><tr>${cols}</tr></thead><tbody>${filas.slice(0, n).map((f, i) => `<tr class="ab" tabindex="0" aria-expanded="false" data-i="${i}">${f.html}</tr>`).join('')}</tbody></table>` +
+    (filas.length > n ? `<button class="mas">Ver más (${(filas.length - n).toLocaleString('en-US')} restantes)</button>` : '');
+  const abrir = tr => { const ab = tr.getAttribute('aria-expanded') === 'true'; tr.setAttribute('aria-expanded', !ab);
+    if(ab) tr.nextSibling.remove(); else { const x = document.createElement('tr'); x.className = 'det'; x.innerHTML = `<td colspan="${tr.children.length}">${detalle(filas[tr.dataset.i])}</td>`; tr.after(x); } };
+  $(cont).querySelectorAll('tr.ab').forEach(tr => { tr.onclick = () => abrir(tr); tr.onkeydown = e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); abrir(tr); } }; });
+  const m = $(cont).querySelector('.mas'); if(m) m.onclick = () => { E[clave] += 50; pinta(); };
+}
+// ---------- Transferencias (mismas reglas que la pantalla Transferencias semanales) ----------
+const T = D.T, CAT = T ? T.cat : {};
+const lab = iso => Number(iso.slice(8)) + '-' + MES[Number(iso.slice(5, 7)) - 1];
+const habil = iso => { const x = new Date(iso + 'T12:00'); while(x.getDay() % 6 === 0) x.setDate(x.getDate() - 1); return x.toISOString().slice(0, 10); };
+const rango = (a, b) => { const h = habil(b); return (a.slice(0, 7) === h.slice(0, 7) ? Number(a.slice(8)) : lab(a)) + ' al ' + lab(h); };
+const MESN = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+const FAMS = ['Melamina','Chapacinta','Acero','Telas','Empaque','Otros materiales'];
+function junta(sems){ // suma por SKU las semanas del periodo, con los filtros que aplican
+  const q = plano($('fTxt').value.trim()), r = $('fResp').value, f = $('fFam').value, m = new Map();
+  sems.forEach(s => s.f.forEach(([sku, tc, tu, ec, eu, rc, ru]) => {
+    const [desc, fam, resp, tr] = CAT[sku];
+    if((r && resp !== r) || (f && fam !== f) || (q && !plano(sku + ' ' + desc).includes(q))) return;
+    const x = m.get(sku) || {sku, desc, fam, tr, tc:0, t:0, ec:0, e:0, rc:0, r:0};
+    x.tc += tc; x.t += tu; x.ec += ec; x.e += eu; x.rc += rc; x.r += ru; m.set(sku, x);
+  }));
+  return [...m.values()];
+}
+const tot = a => ({n:a.length, t:suma(a, 't'), e:suma(a, 'e'), r:suma(a, 'r')});
+const difT = n => Math.abs(n) < .5 ? '$0' : n > 0 ? `<span class="g">+${f$(n)}</span>` : `<span class="c">−${f$(n)}</span>`;
+const celT = x => `<td class="n">${f$(x.t)}</td><td class="n">${f$(x.e)}</td><td class="n">${f$(x.r)}</td><td class="n">${difT(x.t - x.e)}</td><td class="n">${difT(x.t - x.r)}</td>`;
+const COLT = '<th class="n">$ Transferido</th><th class="n">$ Estándar MP</th><th class="n">$ Real MP</th><th class="n">Transf. vs Estándar</th><th class="n">Transf. vs Real</th>';
+function skusT(a){
+  const x = a.slice().sort((p, q) => Math.abs(q.t - q.r) - Math.abs(p.t - p.r)), M = 40;
+  return `<table><thead><tr><th>Material</th><th class="n">Cant. transferida</th><th class="n">Cant. estándar</th><th class="n">Cant. real</th>${COLT}</tr></thead><tbody>` + x.slice(0, M).map(s => `<tr><td>${esc(s.desc)}<div class="mu ch">${esc(s.sku)}</div></td><td class="n">${fn(s.tc)}</td><td class="n">${fn(s.ec)}</td><td class="n">${fn(s.rc)}</td>${celT(s)}</tr>`).join('') + '</tbody></table>' + (x.length > M ? `<p class="mu ch">Los ${M} materiales con más diferencia contra el real, de ${x.length}.</p>` : '');
+}
+function familiasT(cont, a, abre){ // misma tabla que en la pantalla: familias, subtotal, producción interna y total
+  const si = a.filter(x => x.tr), no = a.filter(x => !x.tr), filas = FAMS.map(k => ({k, a:si.filter(x => x.fam === k)})).filter(x => x.a.length);
+  const st = tot(si), ni = tot(no), tt = tot(a);
+  const pie = a.length ? `<tr class="tot"><td>Subtotal, materiales que se transfieren</td><td class="n">${st.n}</td>${celT(st)}</tr><tr class="int"><td>Producción interna, no se transfiere</td><td class="n">${ni.n}</td><td class="n">—</td><td class="n">${f$(ni.e)}</td><td class="n">${f$(ni.r)}</td><td></td><td></td></tr><tr class="tot"><td>Total</td><td class="n">${tt.n}</td><td class="n">${f$(tt.t)}</td><td class="n">${f$(tt.e)}</td><td class="n">${f$(tt.r)}</td><td></td><td></td></tr>` : '';
+  filas.forEach(x => x.html = `<td>${esc(x.k)}</td><td class="n">${x.a.length}</td>${celT(tot(x.a))}`);
+  const cols = `<th>Familia de material</th><th class="n">SKUs</th>${COLT}`;
+  if(!abre) return `<table><thead><tr>${cols}</tr></thead><tbody>${filas.map(x => `<tr>${x.html}</tr>`).join('')}${pie}</tbody></table>`;
+  abrible(cont, cols, filas, x => skusT(x.a), 99, 'nT');
+  const tb = $(cont).querySelector('tbody'); if(tb) tb.insertAdjacentHTML('beforeend', pie);
+}
+function pintaT(){
+  $('transf').hidden = $('navT').hidden = !E.transf; $('btnT').setAttribute('aria-pressed', E.transf); $('nCeros').textContent = E.transf ? 3 : 2;
+  $('btnT').hidden = !T;
+  if(!E.transf) return;
+  const W = T.semanas, u = T.sem || W[W.length - 1], fin = W[W.length - 1].hasta, M = junta(W), S = junta([u]), m = tot(M.filter(x => x.tr)), s = tot(S.filter(x => x.tr));
+  const mes = MESN[Number(fin.slice(5, 7)) - 1], rm = rango(W[0].desde, fin), rs = rango(u.desde, u.hasta);
+  const fr = x => { const d = x.t - x.e; return Math.abs(d) < .5 ? 'igual que el estándar' : `<b>${f$(d)} ${d > 0 ? 'más' : 'menos'}</b> que el estándar${x.e > .5 ? ' (' + Math.abs(d / x.e * 100).toFixed(1) + ' %)' : ''}`; };
+  $('resT').innerHTML = M.length ? `Del ${rm} se transfirieron <b>${f$(m.t)}</b>, ${fr(m)}.` + (T.sem ? ` En la semana del ${rs} fueron <b>${f$(s.t)}</b>, ${fr(s)}.` : '') : 'No hay materiales con estos filtros.';
+  $('tPer').innerHTML = `<thead><tr><th>Periodo</th>${COLT}</tr></thead><tbody><tr class="tot"><td>Acumulado de ${mes} <span class="mu ch">${rm}</span></td>${celT(m)}</tr>${T.sem ? `<tr><td>Semana <span class="mu ch">${rs}</span></td>${celT(s)}</tr>` : ''}</tbody>`;
+  $('cSem').hidden = !T.sem;
+  $('hMes').textContent = `Acumulado de ${mes} por familia de material`; $('hSems').textContent = `Cada semana de ${mes}`; $('hSem').textContent = `Semana del ${rs} por familia de material`;
+  familiasT('tMes', M, true); if(T.sem) familiasT('tSem', S, true);
+  const sem = W.map(w => { const a = junta([w]); return {a, html:`<td>Del ${rango(w.desde, w.hasta)}</td>${celT(tot(a.filter(x => x.tr)))}`}; });
+  abrible('tSems', '<th>Semana</th>' + COLT, sem, x => familiasT('', x.a, false), 99, 'nT');
+  const av = [];
+  if($('fDia').value) av.push('Las transferencias se ven por semana completa; el filtro de día no las cambia.');
+  if($('fTxt').value.trim()) av.push('En transferencias el buscador solo encuentra SKU y material, porque no van por OP.');
+  $('notaT').textContent = av.concat(T.avisos || [], 'Cada transferencia se asigna a su fecha de programa según la fase. El estándar y el real de este apartado son de los materiales que se transfieren, con todas sus líneas, también las que están en 0.').join(' ');
+}
+function pinta(){
+  const nf = ['fDia','fResp','fFam','fTxt'].filter(i => $(i).value.trim()).length; $('btnF').textContent = nf ? `Filtrar (${nf} ${nf === 1 ? 'activo' : 'activos'})` : 'Filtrar';
+  document.querySelectorAll('.seg').forEach(s => { const v = {vista:E.vista, tipoOP:E.tipo, porCero:E.por}[s.id]; s.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); });
+  const B = base(), con = E.vista === 'con', S = B.filter(sinCero), C = B.filter(l => l.cero), O = B.filter(l => l.opm && !l.cero), V = con ? B : S;
+  const Q = consumidas(B), est = suma(V, 'est'), real = suma(V, 'real'), dif = real - est;
+  const kp = (col, n, v, cl, s) => `<div class="kp" style="border-top-color:${col}"><span class="mu ch">${n}</span><b class="${cl}">${v}</b><span class="mu ch">${s}</span></div>`;
+  $('kpis').innerHTML = kp('var(--navy)', '$ Estándar MP', f$(est), '', plural(nOps(V), 'OP', 'OPs') + ', ' + plural(V.length, 'línea', 'líneas')) +
+    kp('var(--teal)', '$ Real MP', f$(real), '', (est ? (real / est * 100).toFixed(1) : '0.0') + ' % del estándar') +
+    kp(dif > .5 ? 'var(--bad)' : 'var(--good)', dif > .5 ? 'Gasto' : dif < -.5 ? 'Ahorro' : 'Balance', f$(dif), dif > .5 ? 'g' : dif < -.5 ? 'a' : '', con && C.length ? 'Incluye lo que está en 0: no todo es ahorro' : (est ? Math.abs(dif / est * 100).toFixed(1) : '0.0') + ' % del estándar') +
+    kp('var(--amber)', 'OPs consumidas', Q.pct + ' %', '', Q.ok.toLocaleString('en-US') + ' de ' + Q.n.toLocaleString('en-US') + ' OPs al 100 % de avance');
+  const pu = (t, a, cl, x) => `<tr class="${cl}"><td>${t}</td><td class="n">${a.length.toLocaleString('en-US')} líneas</td><td class="n">Estándar ${f$(suma(a, 'est'))}</td><td class="n">Real ${f$(suma(a, 'real'))}</td><td class="n">${x || bal(suma(a, 'dif'))}</td></tr>`;
+  $('puente').innerHTML = pu('Sin consumos en 0 <span class="mu ch">igual que Reporte Avance Producción</span>', S, con ? '' : 'sel') +
+    pu('+ Consumos en 0', C, '', `<span class="c">En 0 ${f$(enCero(C))}</span>`) + pu('+ OPs OPM y OPP con consumo', O, '') +
+    pu('Con consumos en 0 <span class="mu ch">igual que Vista por Programa</span>', B, 'tot' + (con ? ' sel' : ''));
+
+  // gráfica divergente
+  const fam = agrupa(V, 'fam').map(([k, a]) => ({k, a, g:gasto(a), h:ahorro(a), c:enCero(a)})).filter(x => x.g + x.h + x.c > .5).sort((x, y) => (y.g + y.h + y.c) - (x.g + x.h + x.c));
+  const pc = est ? (real / est * 100).toFixed(1) : '0.0', top = fam[0];
+  const cr = V.filter(l => l.razon), sr = V.filter(l => !l.razon), aj = ahorro(cr), as = ahorro(sr), gj = gasto(cr), gs = gasto(sr);
+  const raz = agrupa(V.filter(l => l.razon && !l.exc), 'razon').map(([k, a]) => ({k, a, n:nOps(a), m:suma(a, 'dif')})).sort((x, y) => y.n - x.n || Math.abs(y.m) - Math.abs(x.m));
+  $('res1').innerHTML = !V.length ? 'No hay líneas con estos filtros.' : `Se consumió el <b>${pc} %</b> del estándar.` +
+    (raz.length ? ` La razón más usada es <b>${esc(raz[0].k)}</b>, en ${plural(raz[0].n, 'OP', 'OPs')}.` : '') + (top ? ` El grupo con más desviación es <b>${esc(top.k)}</b>.` : '') + (incompleto(V) >= 500 ? ` Aparte, faltan por consumir <b>${f$(incompleto(V))}</b> de OPs que aún no llegan al 100 % de avance; no se cuentan como ahorro.` : '');
+  const dona = (n, cl, col, j, s) => { const r = 38, L2 = 2 * Math.PI * r, x = j + s > .005 ? j / (j + s) : 0;
+    return `<div><svg viewBox="0 0 96 96" width="96" height="96" role="img" aria-label="${pct(j, j + s)} justificado"><circle cx="48" cy="48" r="${r}" fill="none" stroke="#d9dde3" stroke-width="12"/><circle cx="48" cy="48" r="${r}" fill="none" stroke="${col}" stroke-width="12" stroke-dasharray="${(L2 * x).toFixed(2)} ${L2.toFixed(2)}" transform="rotate(-90 48 48)"/><text x="48" y="55" text-anchor="middle">${pct(j, j + s).replace(' ', '')}</text></svg>
+      <div><b>${n}: <span class="${cl}">${f$(j + s)}</span></b><br>Justificado: ${f$(j)}<br>Sin justificar: ${f$(s)}</div></div>`; };
+  $('just').innerHTML = dona('Ahorro', 'a', 'var(--good)', aj, as) + dona('Gasto', 'g', 'var(--bad)', gj, gs);
+  $('s4').textContent = raz.length ? raz[0].k : 'Sin razones capturadas';
+  const sinR = V.filter(l => !l.razon && Math.abs(l.dif) > .005 && !l.perd);
+  const filasR = raz.concat(sinR.length ? [{k:'Sin razón capturada', a:sinR, n:nOps(sinR), m:suma(sinR, 'dif')}] : []), nTot = nOps(V);
+  filasR.forEach(o => o.html = `<td>${esc(o.k)}</td><td class="n">${o.n.toLocaleString('en-US')}</td><td class="n">${(o.n / nTot * 100).toFixed(1)} %</td><td class="n">${o.a.length.toLocaleString('en-US')}</td><td class="n">${balZ(o.m, enCero(o.a))}</td>`);
+  abrible('tRaz', '<th>Razón</th><th class="n">OPs</th><th class="n">% de las OPs</th><th class="n">Líneas</th><th class="n">Desviación</th>', filasR, o => lineasHTML(o.a, true), 100, 'nRaz');
+  $('s1').textContent = top ? top.k : '';
+  $('ley').innerHTML = (con ? '<span><i class="bc"></i>En 0 (sin consumo registrado)</span>' : '') + '<span><i class="ba"></i>Ahorro</span><span><i class="bg"></i>Gasto</span>';
+  const mi = Math.max(1, ...fam.map(x => x.h + x.c)), md = Math.max(1, ...fam.map(x => x.g)), an = con ? 60 : 70, esc1 = an / (mi + md), z = (con ? 27 : 15) + mi * esc1;
+  $('graf').innerHTML = fam.length ? fam.map(x => { const w = v => v * esc1;
+    return `<div class="fila" data-t="${esc(x.k)}|${x.a.length.toLocaleString('en-US')} líneas|Gasto ${f$(x.g)}|Ahorro ${f$(x.h)}${con ? '|En 0 ' + f$(x.c) : ''}"><span>${esc(x.k)}<span class="mv">${con ? 'En 0 ' + f$(x.c) + ', ahorro ' : 'Ahorro '}${f$(x.h)}, gasto ${f$(x.g)}</span></span><div class="eje"><span class="z" style="left:${z}%"></span>` +
+      (x.h > .5 ? `<span class="b ba ${x.c > .5 ? '' : 'izq'}" style="right:${100 - z}%;width:${w(x.h)}%"></span>` : '') +
+      (x.c > .5 ? `<span class="b bc izq" style="right:calc(${100 - z + w(x.h)}% + 2px);width:${w(x.c)}%"></span>` : '') +
+      (x.g > .5 ? `<span class="b bg" style="left:calc(${z}% + 1px);width:${w(x.g)}%"></span>` : '') +
+      (x.h + x.c > .5 ? `<span class="v" style="right:calc(${100 - z + w(x.h + x.c)}% + 8px)">${con && x.c > .5 ? 'En 0 ' + f$(x.c) + (x.h > .5 ? ' + ahorro ' + f$(x.h) : '') : f$(x.h)}</span>` : '') +
+      `<span class="v" style="left:calc(${z + w(x.g)}% + 8px)">${f$(x.g)}</span></div></div>`; }).join('') : '<div class="vacio">No hay diferencias con estos filtros.</div>';
+
+  // OPs
+  const ops = agrupa(V, 'op').map(([op, a]) => { const x = a.filter(l => !l.exc); return {op, a, z:enCero(x), dif:suma(x, 'dif'), est:suma(x, 'est'), raz:[...new Set(a.map(l => l.razon).filter(Boolean))]}; })
+    .filter(o => Math.abs(o.dif) > .01 && (E.tipo === 'g' ? o.dif > 0 : E.tipo === 'a' ? o.dif < 0 : true)).sort((x, y) => Math.abs(y.dif) - Math.abs(x.dif));
+  ops.forEach(o => { const l = o.a[0]; o.html = `<td>${esc(o.op)}<div class="mu ch" style="padding-left:16px">${esc(l.mod)}</div></td><td>${fd(l.d)}</td><td class="n">${f$(suma(o.a, 'est'))}</td><td class="n">${f$(suma(o.a, 'real'))}</td><td class="n">${balZ(o.dif, o.z)}</td><td class="n">${o.est ? Math.abs(o.dif / o.est * 100).toFixed(1) : '0.0'} %</td><td class="ch">${o.raz.map(esc).join('; ') || '<span class="mu">Sin justificar</span>'}</td>`; });
+  $('s2').innerHTML = ops.length ? esc(ops[0].op) + ', ' + (ops[0].dif > 0 ? 'gasto ' : ops[0].z > .5 ? 'diferencia ' : 'ahorro ') + f$(ops[0].dif) : '';
+  abrible('tOP', '<th>OP</th><th>Programa</th><th class="n">$ Estándar MP</th><th class="n">$ Real MP</th><th class="n">Desviación</th><th class="n">%</th><th>Razones</th>', ops, o => lineasHTML(o.a), E.nOP, 'nOP');
+
+  pintaT();
+
+  // en 0
+  const cs = k => enCero(C.filter(l => k.includes(l.sit)));
+  $('res2').innerHTML = enCero(C) < .5 ? 'No hay material en 0 con estos filtros.' : `Hay <b>${f$(enCero(C))}</b> sin consumo registrado, que no son ahorro. De eso, <b>${f$(cs(['term', 'cien']))}</b> es de OPs que ya se terminaron de producir.`;
+  $('s3').textContent = plural(C.length, 'línea', 'líneas');
+  $('sit').innerHTML = Object.entries(SIT).map(([k, t]) => { const a = C.filter(l => l.sit === k); return `<button data-s="${k}" aria-pressed="${E.sit === k}"><span>${t[0]}</span><b class="c">${f$(enCero(a))}</b><span class="mu ch">${plural(a.length, 'línea', 'líneas')} en ${plural(nOps(a), 'OP', 'OPs')}. ${t[1]}.</span></button>`; }).join('');
+  $('sit').querySelectorAll('button').forEach(b => b.onclick = () => { E.sit = E.sit === b.dataset.s ? '' : b.dataset.s; E.nCero = 15; pinta(); });
+  const Z = C.filter(l => !E.sit || l.sit === E.sit), mat = E.por === 'mat';
+  $('hCero').textContent = (E.sit ? SIT[E.sit][0] : 'Todo lo que está en 0') + ': ' + f$(enCero(Z));
+  const gr = agrupa(Z, mat ? 'sku' : 'op').map(([k, a]) => ({k, a, c:enCero(a)})).sort((x, y) => y.c - x.c);
+  gr.forEach(o => { const l = o.a[0]; o.html = mat ? `<td>${esc(l.desc)}<div class="mu ch" style="padding-left:16px">${esc(o.k)}</div></td><td>${esc(l.fam)}</td><td class="n">${nOps(o.a)}</td><td class="n">${fn(suma(o.a, 'ce'))}</td><td class="n c">${f$(o.c)}</td>`
+    : `<td>${esc(o.k)}<div class="mu ch" style="padding-left:16px">${esc(l.mod)}</div></td><td>${fd(l.d)}</td><td>${SIT[l.sit][0]}</td><td class="n">${l.av == null ? 'Sin dato' : fn(l.av) + ' %'}</td><td class="n">${o.a.length}</td><td class="n c">${f$(o.c)}</td>`; });
+  abrible('tCero', mat ? '<th>Material</th><th>Grupo</th><th class="n">OPs</th><th class="n">Cant. estándar</th><th class="n">$ en 0</th>' : '<th>OP</th><th>Programa</th><th>Situación</th><th class="n">Avance</th><th class="n">Materiales en 0</th><th class="n">$ en 0</th>', gr,
+    o => `<table><thead><tr><th>${mat ? 'OP' : 'Material'}</th><th>Área</th><th>Situación</th><th>Límite para consumir</th><th class="n">Cant. estándar</th><th class="n">$ en 0</th><th>Razón</th></tr></thead><tbody>` + o.a.slice().sort((x, y) => y.est - x.est).map(l => `<tr><td>${mat ? esc(l.op) + `<div class="mu ch">${esc(l.mod)}</div>` : esc(l.desc) + `<div class="mu ch">${esc(l.sku)}</div>`}</td><td>${esc(l.area)}</td><td>${SIT[l.sit][0]}</td><td>${fd(l.lim)}</td><td class="n">${fn(l.ce)}</td><td class="n">${f$(l.est)}</td><td class="ch">${esc(l.razon) || '<span class="mu">Sin razón</span>'}</td></tr>`).join('') + '</tbody></table>', E.nCero, 'nCero');
+}
+const dias = [...new Set(L.map(l => l.d))].sort();
+$('fDia').innerHTML = `<option value="">${MESR ? 'Todo el mes' : 'Toda la semana'}</option>` + dias.map(d => `<option value="${d}">${fd(d)}</option>`).join('');
+$('fFam').innerHTML = '<option value="">Todos los grupos</option>' + [...new Set(L.map(l => l.fam))].sort().map(f => `<option>${esc(f)}</option>`).join('');
+const tit = MESR ? MESN[Number(dias[0].slice(5, 7)) - 1].replace(/^./, x => x.toUpperCase()) + ' ' + dias[0].slice(0, 4) + '. ' : '';
+$('sub').textContent = `${tit}Programa del ${fd(dias[0])} al ${fd(dias[dias.length - 1])} de ${dias[0].slice(0, 4)}`;
+$('lado').textContent = `Del ${rango(dias[0], dias[dias.length - 1])} de ${dias[0].slice(0, 4)}`; $('corte').textContent = 'Datos al ' + D.generado;
+$('pie').innerHTML = '<p>Ahorro y gasto se suman línea por línea, sin compensar uno con otro. Igual que en el aplicativo, no cuenta como gasto lo que pasa del estándar por menos de 5 % en materiales con ahorro permitido, y el top 10 no toma en cuenta las líneas que aún están en producción.</p><p>OPs consumidas: de las OPs al 100 % de avance, las que ya tienen todo su material consumido o ya están Terminadas. Se calcula con todas las líneas, en cualquiera de las dos vistas.</p><p>Los filtros de arriba cambian todo el reporte. El archivo trae los datos guardados: funciona sin internet y no cambia después de descargarlo.</p>';
+document.querySelectorAll('.seg').forEach(s => s.addEventListener('click', e => { const b = e.target.closest('button'); if(!b) return; const v = b.dataset.v; if(s.id === 'vista') E.vista = v; else if(s.id === 'tipoOP'){ E.tipo = v; E.nOP = 10; } else { E.por = v; E.nCero = 15; } pinta(); }));
+['fDia','fResp','fFam'].forEach(i => $(i).onchange = pinta); let esperaTxt; $('fTxt').oninput = () => { clearTimeout(esperaTxt); esperaTxt = setTimeout(pinta, 250); };
+$('btnT').onclick = () => { E.transf = !E.transf; pinta(); };
+$('btnF').onclick = () => { const x = $('filtros'); x.hidden = !x.hidden; $('btnF').setAttribute('aria-expanded', !x.hidden); };
+$('graf').addEventListener('mousemove', e => { const f = e.target.closest('.fila'), t = $('tip'); if(!f){ t.style.display = 'none'; return; } t.innerHTML = f.dataset.t.split('|').map(esc).join('<br>'); t.style.display = 'block'; t.style.left = Math.min(e.clientX + 14, innerWidth - 190) + 'px'; t.style.top = Math.min(e.clientY + 14, innerHeight - 110) + 'px'; });
+document.title += MESR ? ', ' + tit.slice(0, -2) : ', ' + $('lado').textContent.toLowerCase();
+const SECS = ['resumen', 'consumo', 'transf', 'ceros'];
+addEventListener('scroll', () => { let act = 'resumen'; SECS.forEach(i => { const s = $(i); if(!s.hidden && s.getBoundingClientRect().top < 160) act = i; });
+  if(innerHeight + scrollY >= document.documentElement.scrollHeight - 4) act = 'ceros';
+  document.querySelectorAll('.side a').forEach(a => a.classList.toggle('on', a.hash === '#' + act)); }, {passive:true});
+$('graf').addEventListener('mouseleave', () => $('tip').style.display = 'none');
+pinta();
+<\/script>
+</body>
+</html>
 </script>
 </body>
 </html>
