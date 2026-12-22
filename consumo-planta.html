@@ -214,6 +214,8 @@ tr.clickable:hover{background:var(--panel-2);}
 .cf-seg button{border:0; background:var(--panel); color:var(--text); padding:7px 12px; font-size:13px; cursor:pointer; border-right:1px solid var(--line);}
 .cf-seg button:last-child{border-right:0;}
 .cf-seg button.active{background:#1e406e; color:#fff; font-weight:600;}
+.cf-det-head th{white-space:normal !important; padding-left:8px; padding-right:8px;}
+#cfDetTbody td{padding-left:8px; padding-right:8px;}
 .cf-explica{background:var(--panel-2); border-radius:8px; padding:10px 14px; margin-bottom:10px;}
 .cf-explica summary{cursor:pointer; font-size:14px;}
 .cf-explica-cuerpo{font-size:13px; line-height:1.6; margin-top:8px;}
@@ -981,6 +983,7 @@ select.razon.empty{border-color:var(--warn); background:#fbf0dd;}
           <button class="btn primary" id="btnAplicarRazonLote">Aplicar a las seleccionadas</button>
           <button class="btn" id="btnLimpiarSeleccion" style="margin-left:auto;">Limpiar selección</button>
         </div>
+        <div class="field-hint" id="invWIPNota" style="margin:0 0 8px;"></div>
         <div class="table-scroll">
         <table>
           <thead id="theadProgramaFase"></thead>
@@ -1343,6 +1346,20 @@ select.razon.empty{border-color:var(--warn); background:#fbf0dd;}
     <div id="cfAviso"></div>
     <div class="vp-kpis" id="cfKpis"></div>
     <div class="field-hint" id="cfInfo" style="margin:-4px 0 14px; line-height:1.6;"></div>
+    <div class="vp-card" style="margin-bottom:16px;">
+      <div class="vp-card-head"><h3>🔎 ¿Por qué esta calificación de Consumo?</h3><span class="vp-cuenta" id="cfDetCuenta"></span></div>
+      <div id="cfDetResumen" style="padding:10px 14px 4px; font-size:13px; line-height:1.6;"></div>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; padding:6px 14px 12px;">
+        <div class="cf-seg" id="cfDetTipos" style="flex-wrap:wrap;"></div>
+        <input type="text" id="cfDetBuscar" placeholder="Buscar OP, SKU, material, modelo o área..." style="flex:1; min-width:220px;">
+      </div>
+      <div class="table-scroll" style="height:auto; max-height:60vh;">
+        <table>
+          <thead class="cf-det-head"><tr><th style="min-width:230px;">Qué pasó</th><th style="min-width:150px;">Material</th><th>OP</th><th>Área</th><th>Programa</th><th>Se usaba el</th><th>Límite para consumir</th><th>Se consumió el</th><th style="text-align:right;">$ Estándar MP</th><th style="text-align:right;">$ Real MP</th><th style="text-align:right;">Puntos que quita</th></tr></thead>
+          <tbody id="cfDetTbody"></tbody>
+        </table>
+      </div>
+    </div>
     <div class="vp-card">
       <div class="vp-card-head"><h3>🏭 Por área</h3><span class="vp-cuenta" id="cfCuenta"></span><span class="vp-der field-hint" style="margin:0;">9 a 10 verde · 8 a 8.9 ámbar · menos de 8 rojo</span></div>
       <div class="table-scroll" style="height:auto; max-height:65vh;">
@@ -2843,7 +2860,9 @@ document.getElementById('tsPDF').addEventListener('click', () => {
           Cada día hábil de atraso quita 50 % de la línea (CF_PENAL_DIA). Fecha de consumo = día en que
           subió el consumo (reconciliaciones, cada 15 min desde BC); lo que sigue en 0 suma atraso hasta
           hoy. Solo desde CF_INICIO_TIEMPO (antes las cargas eran manuales).
-       3) Consumos en 0 (OPs Terminadas en BC): 10 × (1 − $ en 0 / $ estándar).
+       3) Consumos en 0 (cambio 2026-12-22): toda línea en 0 que ya debía estar consumida (pasó su límite
+          o la OP ya está Terminada), aunque la OP no esté al 100 %: 10 × (1 − $ en 0 / $ estándar de lo
+          consumido o vencido). Lo que sigue en plazo no cuenta.
    - Vista por responsable de material (Stephany / Ismael, responsableMaterial) o comparadas. Ellos no
      hacen transferencias: en su vista no hay calificación de Transferencias ni General, solo el dato.
    ============================================================ */
@@ -2920,6 +2939,8 @@ async function cargarCalificacion(){
   document.getElementById('cfPeriodo').textContent = cfTextoPeriodo();
   document.getElementById('cfModo').value = cfModo;
   document.getElementById('cfKpis').innerHTML = '';
+  document.getElementById('cfDetResumen').innerHTML = '';
+  document.getElementById('cfDetTbody').innerHTML = '<tr><td colspan="11" class="vp-vacio">Calculando...</td></tr>';
   document.getElementById('cfTbody').innerHTML = '<tr><td colspan="16" class="vp-vacio">Calculando...</td></tr>';
   try{
     if(!Object.keys(ESTANDARES_OP).length) await refrescarDatosPrograma();
@@ -3023,6 +3044,7 @@ async function calcularCalifConsumo(desde, hasta, resp = null){
   const areas = {};
   const area = ub => areas[ub] || (areas[ub] = nuevo(ub));
   const fuera = {opsNo100: new Set(), usdNo100: 0};
+  const det = []; // líneas que quitan puntos, para la tabla "¿Por qué esta calificación?"
   const diasProg = calcularDiasPrograma();
   for(let d = desde; d <= hasta; d = sumarDiasISO(d, 1)){
     const lineas = await cfLineasDia(d);
@@ -3033,7 +3055,9 @@ async function calcularCalifConsumo(desde, hasta, resp = null){
       // 2) A tiempo (todas las líneas, sin esperar al avance de la OP): el material se debe consumir
       //    a más tardar el día hábil siguiente al día en que se usa en su fase (F1 3, F2 2, F3 1,
       //    F4 0 días hábiles antes del programa); cada día hábil de atraso quita CF_PENAL_DIA.
-      const limite = cfSigHabil(cfFechaUso(l, d, diasProg));
+      const uso = cfFechaUso(l, d, diasProg), limite = cfSigHabil(uso);
+      const r = {l, d, uso, limite, pierdeTiempo: 0, cero: false, sobre: 0, sub: 0, ev: [], en: false};
+      const anotar = () => { if(!r.en){ r.en = true; det.push(r); } };
       if(limite < CF_INICIO_TIEMPO) a.tSinDato += est;
       else if(l.cantidadReal === 0 && hoy <= limite) a.tPend += est;
       else {
@@ -3041,25 +3065,26 @@ async function calcularCalifConsumo(desde, hasta, resp = null){
         if(l.cantidadReal === 0) f = cfFactorTiempo(limite, hoy); // sin consumir: el atraso sigue corriendo
         else {
           const ev = (H.consumos.get(l.noOP + '__' + l.noComponente) || []).filter(e => e.delta > 0);
+          r.ev = ev;
           const s = ev.reduce((x, e) => x + e.delta, 0);
           // Lo consumido sin registro del día (ya venía consumido al empezar el registro) se toma a tiempo.
           const sinReg = Math.max(0, Math.abs(l.cantidadReal) - s);
           f = (s + sinReg) > 0 ? (ev.reduce((x, e) => x + e.delta * cfFactorTiempo(limite, e.fecha), 0) + sinReg) / (s + sinReg) : 1;
         }
         a.tBase += est; a.tPuntos += est * f; a.tTarde += est * (1 - f);
+        if(f < 1){ r.pierdeTiempo = est * (1 - f); anotar(); }
       }
-      // Precisión y Consumos en 0: solo OPs al 100 % de avance (o Terminadas).
+      // 3) Consumos en 0: ya debía estar consumida (pasó su límite o la OP está Terminada) y sigue en 0.
+      const enCero = l.cantidadReal === 0;
+      if(!enCero || hoy > limite || l.estado === 'Terminada') a.base0 += est;
+      if(enCero){ if(hoy > limite || l.estado === 'Terminada'){ a.ceroUSD += est; a.ceroLineas++; r.cero = true; anotar(); } return; }
+      // 1) Precisión: real contra estándar, línea por línea, solo OPs al 100 % de avance (o Terminadas).
       const av = AVANCE_OP[safeDocId(l.noOP)] || AVANCE_OP[l.noOP] || null;
       const al100 = (av && av.cant > 0 && av.cantTerminada >= av.cant) || l.estado === 'Terminada';
-      if(!al100){ if(l.cantidadReal !== 0){ fuera.opsNo100.add(l.noOP); fuera.usdNo100 += est; } return; }
-      // 3) Consumos en 0: la OP ya está Terminada en BC y la línea nunca se consumió.
-      a.base0 += est;
-      if(l.cantidadReal === 0 && l.estado === 'Terminada'){ a.ceroUSD += est; a.ceroLineas++; return; }
-      if(l.cantidadReal === 0) return;
-      // 1) Precisión: real contra estándar, línea por línea.
+      if(!al100){ fuera.opsNo100.add(l.noOP); fuera.usdNo100 += est; return; }
       const dif = l.realUSD - est;
       a.estandar += est; a.real += l.realUSD; a.lineas++;
-      if(dif > 0.5) a.sobre += dif; else if(dif < -0.5) a.sub += -dif;
+      if(dif > 0.5){ a.sobre += dif; r.sobre = dif; anotar(); } else if(dif < -0.5){ a.sub += -dif; r.sub = -dif; anotar(); }
     });
   }
   const tot = Object.values(areas).reduce((s, a) => { CAMPOS.forEach(k => s[k] += a[k]); return s; }, nuevo(''));
@@ -3074,7 +3099,76 @@ async function calcularCalifConsumo(desde, hasta, resp = null){
     return x;
   };
   Object.values(areas).forEach(fin); fin(tot);
-  return {areas, tot, fuera};
+  // Puntos que cada línea le quita a la calificación de Consumo: sumados dan 10 − calificación.
+  const nCrit = [tot.califPrec, tot.califTiempo, tot.califCero].filter(x => x != null).length || 1;
+  det.forEach(r => {
+    r.pTiempo = r.pierdeTiempo ? r.pierdeTiempo / tot.tBase * 10 / nCrit : 0;
+    r.pCero = r.cero ? r.l.estandarUSD / tot.base0 * 10 / nCrit : 0;
+    r.pPrec = (r.sobre || r.sub) ? (r.sobre + CF_PESO_SUB * r.sub) / tot.estandar * 10 / nCrit : 0;
+    r.puntos = r.pTiempo + r.pCero + r.pPrec;
+  });
+  det.sort((a, b) => b.puntos - a.puntos);
+  return {areas, tot, fuera, det};
+}
+
+/* ---------- ¿Por qué esta calificación? (2026-12-22): línea por línea, qué faltó y cuándo se hizo ---------- */
+let cfDetTipo = 'todo';
+const CF_DET_MAX = 300;
+function cfFechaCorta(iso){
+  const [y, m, d] = iso.split('-').map(Number);
+  return ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'][new Date(y, m - 1, d).getDay()] + ' ' + d + '-' + MESES_TRANSF[m - 1].slice(0, 3).toLowerCase();
+}
+const CF_DET_TIPOS = {
+  todo: () => true, cero: r => r.cero, tarde: r => !r.cero && r.pierdeTiempo > 0, sobre: r => r.sobre > 0, sub: r => r.sub > 0
+};
+function cfDetMotivo(r, hoy){
+  const out = [], dias = n => n + (n === 1 ? ' día hábil' : ' días hábiles');
+  if(r.cero){
+    const n = hoy > r.limite ? cfDiasTarde(r.limite, hoy) : 0;
+    out.push('<strong style="color:var(--bad);">Falta consumir:</strong> sigue en 0' + (n ? ', lleva ' + dias(n) + ' de atraso' : '') + (r.l.estado === 'Terminada' ? '; la OP ya está Terminada' : ''));
+  } else if(r.pierdeTiempo > 0){
+    const ult = r.ev.map(e => e.fecha).sort().pop();
+    out.push('<strong style="color:var(--warn);">Consumido tarde:</strong> ' + dias(cfDiasTarde(r.limite, ult)) + ' después del límite');
+  }
+  const cant = n => n.toLocaleString('es-MX', {maximumFractionDigits: 3});
+  const cants = 'real ' + cant(r.l.cantidadReal) + ' contra estándar ' + cant(r.l.cantidadEstandar);
+  if(r.sobre) out.push('<strong style="color:var(--bad);">De más:</strong> ' + fmtMoney(r.sobre) + ' (' + cants + ')');
+  if(r.sub) out.push('<strong>De menos:</strong> ' + fmtMoney(r.sub) + ' (' + cants + ')');
+  return out.join('<br>');
+}
+function renderCfDetalle(){
+  const z = cfCache;
+  if(!z) return;
+  const c = (z.vistas[cfVista] || z.vistas.todos).c, hoy = fechaLocalHoyISO(), e = escHTMLTransf;
+  const quien = cfVista === 'Stephany' || cfVista === 'Ismael' ? cfVista : 'Todos los materiales';
+  const suma = k => c.det.reduce((s, r) => s + r[k], 0), p1 = n => n.toFixed(1);
+  const cuenta = k => c.det.filter(CF_DET_TIPOS[k]).length.toLocaleString('es-MX');
+  document.getElementById('cfDetResumen').innerHTML = c.tot.calif == null ? 'Sin datos de consumo en este periodo.' :
+    '<strong>' + quien + ': ' + cfTxt(c.tot.calif) + ' en Consumo.</strong> De los 10 puntos perdió <strong>' + p1(suma('pTiempo')) + '</strong> por A tiempo, <strong>' +
+    p1(suma('pCero')) + '</strong> por Consumos en 0 y <strong>' + p1(suma('pPrec')) + '</strong> por Precisión.';
+  const nombres = {todo: 'Todo', cero: 'Falta consumir', tarde: 'Consumido tarde', sobre: 'De más', sub: 'De menos'};
+  document.getElementById('cfDetTipos').innerHTML = Object.keys(nombres).map(k => '<button type="button" data-t="' + k + '" class="' + (k === cfDetTipo ? 'active' : '') + '">' + nombres[k] + ' (' + cuenta(k) + ')</button>').join('');
+  const q = quitarAcentos(document.getElementById('cfDetBuscar').value.trim().toUpperCase());
+  const lista = c.det.filter(CF_DET_TIPOS[cfDetTipo]).filter(r => !q || quitarAcentos((r.l.noOP + ' ' + r.l.noComponente + ' ' + r.l.descripcion + ' ' + (r.l.ruta || '') + ' ' + (r.l.modelo || '')).toUpperCase()).includes(q));
+  const consumido = r => {
+    if(r.cero) return '<span style="color:var(--bad);">Sin consumir</span>';
+    if(!r.ev.length) return '<span style="color:var(--muted);">Sin fecha registrada</span>';
+    const porDia = {};
+    r.ev.forEach(x => { porDia[x.fecha] = 1; });
+    return Object.keys(porDia).sort().map(cfFechaCorta).join(', ');
+  };
+  document.getElementById('cfDetTbody').innerHTML = lista.length ? lista.slice(0, CF_DET_MAX).map(r => {
+    const ult = r.ev.map(x => x.fecha).sort().pop() || '';
+    return '<tr><td>' + cfDetMotivo(r, hoy) + '</td><td>' + e(r.l.descripcion) + '<div style="font-size:11px; color:var(--muted);">' + e(r.l.noComponente) + ' · ' + responsableMaterial(r.l.descripcion) + '</div></td>' +
+      '<td>' + e(r.l.noOP) + '<div style="font-size:11px; color:var(--muted);">' + e(r.l.modelo || '') + '</div></td>' +
+      '<td>' + e(r.l.ruta || '—') + (r.l.fase != null ? ' (F' + r.l.fase + ')' : '') + '</td>' +
+      '<td data-orden="' + r.d + '">' + cfFechaCorta(r.d) + '</td><td data-orden="' + r.uso + '">' + cfFechaCorta(r.uso) + '</td><td data-orden="' + r.limite + '">' + cfFechaCorta(r.limite) + '</td>' +
+      '<td data-orden="' + ult + '">' + consumido(r) + '</td>' +
+      '<td class="num">' + fmtMoney(r.l.estandarUSD) + '</td><td class="num">' + fmtMoney(r.l.realUSD) + '</td>' +
+      '<td class="num" data-orden="' + r.puntos + '" style="font-weight:700;">' + (r.puntos < 0.001 ? '< 0.001' : '−' + r.puntos.toFixed(3)) + '</td></tr>';
+  }).join('') : '<tr><td colspan="11" class="vp-vacio">Ninguna línea quitó puntos aquí.</td></tr>';
+  document.getElementById('cfDetCuenta').textContent = lista.length > CF_DET_MAX
+    ? 'Las ' + CF_DET_MAX + ' que más puntos quitan, de ' + lista.length.toLocaleString('es-MX') + ' líneas' : lista.length.toLocaleString('es-MX') + ' línea(s)';
 }
 function cfProm(xs){ const v = xs.filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; }
 function cfGeneral(v){ return cfProm([v.t.tot.calif, v.c.tot.calif]); }
@@ -3085,6 +3179,7 @@ function renderCalificacion(){
   document.querySelectorAll('#cfVistaBtns button').forEach(b => b.classList.toggle('active', b.dataset.v === cfVista));
   const comparar = cfVista === 'comparar';
   const v = z.vistas[comparar ? 'todos' : cfVista] || z.vistas.todos;
+  renderCfDetalle();
   const T = v.t.tot, C = v.c.tot;
   const preliminar = z.hasta >= fechaLocalHoyISO();
   const tarjeta = (titulo, c, sub) => `<div class="vp-kpi" style="--kpi-color:${cfColor(c)};"><div class="vp-kpi-label">${titulo}</div>
@@ -3112,7 +3207,7 @@ function renderCalificacion(){
       ${filaC('&nbsp;&nbsp;Precisión', x => x.c.tot.califPrec, true)}
       ${filaC('&nbsp;&nbsp;A tiempo', x => x.c.tot.califTiempo, true)}
       ${filaC('&nbsp;&nbsp;Consumos en 0', x => x.c.tot.califCero, true)}
-      ${filaC('&nbsp;&nbsp;$ en 0 (OPs terminadas)', x => fmtMoney(x.c.tot.ceroUSD))}
+      ${filaC('&nbsp;&nbsp;$ en 0 que ya debía estar consumido', x => fmtMoney(x.c.tot.ceroUSD))}
       ${filaC('&nbsp;&nbsp;$ consumido tarde (valor perdido)', x => fmtMoney(x.c.tot.tTarde))}
       ${filaC('&nbsp;&nbsp;$ aún sin consumir, dentro del plazo', x => fmtMoney(x.c.tot.tPend))}
       ${filaC('<strong>🚚 Transferencias</strong>', x => x.t.tot.calif, true, true)}
@@ -3144,7 +3239,7 @@ function renderCalificacion(){
       <ul>
         <li><strong>A tiempo:</strong> cada material se debe consumir a más tardar el día hábil siguiente al día en que se usa en su fase. Ejemplo con una OP del viernes: el corte de madera (F1) es el martes y se consume a más tardar el miércoles; F2 se usa el miércoles y se consume el jueves; F3 (habilitado, pintura) se usa el jueves y se consume el viernes; F4 (ensamble) se usa el viernes y se consume el lunes. Las líneas que abarcan varios centros toman la fase más tardada. Cada día hábil de atraso quita ${Math.round(CF_PENAL_DIA * 100)} % del valor de la línea; a los ${Math.round(1 / CF_PENAL_DIA)} días ya no suma. Lo que sigue sin consumirse cuenta su atraso hasta hoy. No depende del avance de la OP.</li>
         <li><strong>Precisión:</strong> qué tan cerca quedó el consumo real del estándar, línea por línea, en OPs al 100 % de avance. Desviación = (sobreconsumo + ${CF_PESO_SUB} × subconsumo) ÷ estándar. Cada 10 % de desviación resta 1 punto.</li>
-        <li><strong>Consumos en 0:</strong> líneas que quedaron en 0 en OPs ya terminadas en Business Central. Cada 1 % del estándar en 0 resta 0.1 puntos.</li>
+        <li><strong>Consumos en 0:</strong> líneas que siguen en 0 cuando ya debían estar consumidas (pasó su fecha límite o la OP ya está terminada). Se mide contra el estándar de lo que ya se consumió o ya venció; lo que sigue en plazo no cuenta. Cada 1 % en 0 resta 0.1 puntos.</li>
       </ul>
       <p><strong>Stephany e Ismael</strong> se califican solo en Consumo, con sus materiales. Las transferencias no las hacen ellos: de sus materiales se muestra el dato, sin calificación.</p>
     </div></details>
@@ -3172,6 +3267,8 @@ function renderCalificacion(){
 }
 
 document.getElementById('cfModo').addEventListener('change', e => { cfModo = e.target.value; cargarCalificacion(); });
+document.getElementById('cfDetTipos').addEventListener('click', e => { const b = e.target.closest('button'); if(b){ cfDetTipo = b.dataset.t; renderCfDetalle(); } });
+document.getElementById('cfDetBuscar').addEventListener('input', renderCfDetalle);
 document.querySelectorAll('#cfVistaBtns button').forEach(b => b.addEventListener('click', () => { cfVista = b.dataset.v; renderCalificacion(); }));
 document.getElementById('cfPrev').addEventListener('click', () => {
   cfFecha = cfModo === 'mes' ? sumarDiasISO(cfRango().desde, -1) : sumarDiasISO(lunesDeSemana(cfFecha), -7);
@@ -3216,7 +3313,7 @@ function rrMeses(){
    (BC ya no lo mueve) se guarda calculado en resumenResultados/{ym} y ya no se recalcula,
    así no hay que bajar todo el histórico de Estándares. "Recalcular" los vuelve a calcular y guardar.
    Si cambia la lógica del cálculo, subir RR_VERSION para que se recalculen solos. */
-const RR_VERSION = 3 /* 2: Consumo con A tiempo y Consumos en 0; 3: A tiempo por fase y −50 % (2026-12-21) */, RR_DIAS_CIERRE = 15;
+const RR_VERSION = 4 /* 2: Consumo con A tiempo y Consumos en 0; 3: A tiempo por fase y −50 % (2026-12-21); 4: Consumos en 0 = todo lo vencido (2026-12-22) */, RR_DIAS_CIERRE = 15;
 
 async function rrCalcularMes(ym, hoy){
   const desde = ym + '-01', fin = ultimoDiaDeMesISO(ym), hasta = fin < hoy ? fin : hoy;
@@ -3351,7 +3448,7 @@ function rrResumen(){
     transf: ['3. Transferencias:', ultTransf ? `en ${MESES_TRANSF[Number(ultTransf.ym.slice(5)) - 1].toLowerCase()} se transfirió el ${fmtP(ultTransf.pctTransf)} de lo que pedía el programa (faltaron ${fmtMoney(ultTransf.noTransf)}). Además, algunas áreas reciben su material en otra ubicación (por ejemplo, LASER en CARP), lo que hace ver faltantes y sobrantes que no son reales.` : 'aún no hay datos completos para medirlas.'],
     medicion: ['4. Medición:', `las transferencias se miden desde ${rrNombreMes(RR_INICIO_TRANSF).toLowerCase()}; antes no se tenían completas. Conviene guardar la calificación cada lunes para que no cambie cuando Business Central mueve fechas.`],
     calculo: [
-      ['Consumo', `= promedio de tres criterios, sin OPM ni OPP: Precisión en OPs al 100 % de avance ((100 − desviación %) / 10; desviación = (sobreconsumo + 0.5 × subconsumo) / estándar), A tiempo (cada material se consume a más tardar el día hábil siguiente al día en que se usa en su fase; cada día de atraso quita 50 % de la línea; se mide desde el ${CF_INICIO_TIEMPO}) y Consumos en 0 (líneas en 0 de OPs terminadas; cada 1 % del estándar resta 0.1).`],
+      ['Consumo', `= promedio de tres criterios, sin OPM ni OPP: Precisión en OPs al 100 % de avance ((100 − desviación %) / 10; desviación = (sobreconsumo + 0.5 × subconsumo) / estándar), A tiempo (cada material se consume a más tardar el día hábil siguiente al día en que se usa en su fase; cada día de atraso quita 50 % de la línea; se mide desde el ${CF_INICIO_TIEMPO}) y Consumos en 0 (líneas que siguen en 0 cuando ya debían estar consumidas; cada 1 % del estándar resta 0.1).`],
       ['Transferencias', '= % del material que pide el programa que sí se transfirió / 10.'],
       ['Global', '= promedio de Consumo y Transferencias; si no hay dato de transferencias, es solo Consumo. Las del periodo son el promedio de sus meses.'],
       ['Costos:', 'Estándar y Real sin líneas en 0 ni OPM/OPP. Gasto y Ahorro se suman línea por línea, sin compensar uno con otro.']
@@ -8604,7 +8701,7 @@ function renderTheadProgramaFase(){
     {key:'fechaEsperada', label:'Fecha Esperada'}, {key:'noOP', label:'OP'}, {key:'estado', label:'Estado'}, {key:'modelo', label:'Modelo'},
     {key:'noComponente', label:'No. Componente'}, {key:'descripcion', label:'Descripción'},
     {key:'cantidadEstandar', label:'Cant. Estándar'}, {key:'cantidadReal', label:'Cant. Real'},
-    {key:'diferencia', label:'Diferencia'}, {key:'pct', label:'%'}, {key:null, label:'Tipo'},
+    {key:'diferencia', label:'Diferencia'}, {key:'invCant', label:'Inventario WIP'}, {key:'invEstado', label:'¿Alcanza?'}, {key:'pct', label:'%'}, {key:null, label:'Tipo'},
     {key:'ruta', label:'Centro de Trabajo'}, {key:null, label:'Avance OP'}, {key:null, label:'Modo de Cálculo'},
     {key:'estandarUSD', label:'$ Estándar'}, {key:'realUSD', label:'$ Real'}, {key:'diferenciaUSD', label:'$ Diferencia'},
     {key:null, label:'Razón'}, {key:null, label:'⚠ Rechazo Calidad'}
@@ -8648,8 +8745,76 @@ function esLineaAlerta(l){
   return esSobreconsumo || esAhorroFuerte || esSospechoso || esConsumoCero;
 }
 
+/* ---------- Inventario WIP por línea (2026-12-22) ----------
+   Foto más reciente de BC (inventarioWIP) en la ubicación = centro de trabajo de la línea.
+   ¿Alcanza?: el inventario se reparte entre las líneas pendientes del mismo SKU y centro que hay en la
+   pantalla (sin importar los filtros), por fecha de programa; así no se cuenta dos veces la misma pieza.
+   Pendiente = línea en 0, o consumo incompleto en una OP que aún no llega al 100 %. */
+let INV_WIP = null; // {t, foto, porUb: Map 'sku|ub' -> cant, porSku: Map sku -> [{ub, cant}], error}
+let invWIPCargando = false;
+const INV_WIP_MIN = 5;
+async function asegurarInvWIP(){
+  if(invWIPCargando || (INV_WIP && Date.now() - INV_WIP.t < INV_WIP_MIN * 60000)) return;
+  invWIPCargando = true;
+  try{
+    let foto = null;
+    (await db.collection('inventarioWIP').orderBy('fecha', 'desc').limit(1).get()).forEach(d => { foto = d.data(); });
+    const porUb = new Map(), porSku = new Map();
+    ((foto && foto.filas) || []).forEach(x => {
+      if(!(x.cant > 0.0005)) return;
+      const sku = String(x.sku).trim(), k = sku + '|' + x.ub;
+      porUb.set(k, (porUb.get(k) || 0) + x.cant);
+      if(!porSku.has(sku)) porSku.set(sku, []);
+      porSku.get(sku).push({ub: x.ub, cant: x.cant});
+    });
+    INV_WIP = {t: Date.now(), foto, porUb, porSku};
+  }catch(e){
+    console.error('asegurarInvWIP', e);
+    INV_WIP = {t: Date.now(), foto: null, porUb: new Map(), porSku: new Map(), error: true};
+  }finally{ invWIPCargando = false; }
+  if(!document.getElementById('programa-nivel-fase').classList.contains('hidden')) renderTablaProgramaFase();
+}
+function calcularInvLineas(lineas){
+  const hay = INV_WIP && INV_WIP.foto;
+  const queda = hay ? new Map(INV_WIP.porUb) : null;
+  const orden = [...lineas].sort((a, b) => (a.fechaPrograma || '').localeCompare(b.fechaPrograma || '') || String(a.noOP).localeCompare(String(b.noOP)));
+  orden.forEach(l => {
+    l.invCant = null; l.invEstado = ''; l.invFalta = 0; l.invOtras = [];
+    if(!hay) return;
+    const sku = String(l.noComponente).trim();
+    const ubs = l.ruta === 'MULTIPLE' && Array.isArray(l.rutasOriginales) ? [...new Set(l.rutasOriginales)] : [l.ruta];
+    l.invCant = round3(ubs.reduce((s, u) => s + (INV_WIP.porUb.get(sku + '|' + u) || 0), 0));
+    l.invOtras = (INV_WIP.porSku.get(sku) || []).filter(x => !ubs.includes(x.ub));
+    const pend = l.cantidadReal === 0 ? l.cantidadEstandar : (opAlCien(l.noOP) || estadoAbrev(l.estado) === 'T' ? 0 : l.cantidadEstandar - l.cantidadReal);
+    if(!(pend > 0.0005)) return;
+    let falta = pend;
+    ubs.forEach(u => { const k = sku + '|' + u, usa = Math.min(falta, queda.get(k) || 0); if(usa > 0){ queda.set(k, queda.get(k) - usa); falta -= usa; } });
+    l.invFalta = falta > 0.0005 ? round3(falta) : 0;
+    l.invEstado = !l.invFalta ? 'Alcanza' : (l.invCant > 0 ? 'No alcanza' : 'Sin inventario');
+  });
+}
+function celdasInvWIP(l){
+  if(l.invCant == null) return '<td style="color:var(--muted);">—</td><td>—</td>';
+  const otras = l.invOtras.length && l.invEstado !== 'Alcanza' && l.invEstado ? 'Hay ' + l.invOtras.map(x => fmtNumTransf(x.cant) + ' en ' + escHTMLTransf(x.ub)).join(', ') : '';
+  const falta = l.invFalta ? 'Faltan ' + fmtNumTransf(l.invFalta) : '';
+  const nota = [falta, otras].filter(Boolean).join('. ');
+  const color = l.invEstado === 'Alcanza' ? 'var(--good)' : 'var(--bad)';
+  return `<td data-orden="${l.invCant}">${fmtNumTransf(l.invCant)}${nota ? `<div style="font-family:var(--sans); font-size:11px; color:var(--muted); min-width:110px;">${nota}</div>` : ''}</td>
+      <td style="font-family:var(--sans); font-weight:600; white-space:nowrap; color:${l.invEstado ? color : 'var(--muted)'};">${l.invEstado || '—'}</td>`;
+}
+function pintarNotaInvWIP(){
+  const el = document.getElementById('invWIPNota');
+  if(!INV_WIP) el.textContent = 'Cargando inventario de WIP...';
+  else if(INV_WIP.error) el.textContent = 'No se pudo leer el inventario de WIP. Se vuelve a intentar en unos minutos.';
+  else if(!INV_WIP.foto) el.textContent = 'Todavía no hay inventario de WIP guardado.';
+  else el.textContent = `Inventario WIP: lo que hay en el centro de trabajo de la línea, según Business Central (${tsTextoFoto(INV_WIP.foto)}). "¿Alcanza?" lo reparte por fecha de programa entre las líneas pendientes de este periodo.`;
+}
+
 function renderTablaProgramaFase(){
   renderTheadProgramaFase();
+  calcularInvLineas(currentProgramaLineas);
+  pintarNotaInvWIP();
+  asegurarInvWIP();
   const selectLote = document.getElementById('selectRazonLote');
   selectLote.innerHTML = '<option value="">Elige una Razón...</option>' + RAZONES.map(r=>`<option value="${r}">${r}</option>`).join('');
   let lineas = currentProgramaFaseSeleccionada === 'todas'
@@ -8722,6 +8887,7 @@ function renderTablaProgramaFase(){
       <td>${l.noOP}</td><td style="color:var(--muted);" title="${l.estado}">${estadoAbrev(l.estado) || l.estado || '—'}</td><td>${l.modelo}</td><td>${l.noComponente}</td>
       <td style="font-family:var(--sans); max-width:200px;">${l.descripcion}</td>
       <td>${l.cantidadEstandar}</td><td>${l.cantidadReal}</td><td>${l.diferencia}</td>
+      ${celdasInvWIP(l)}
       <td class="pct ${esSobreconsumo?'alert':(esAhorroFuerte?'ahorro':'ok')}">${(l.pct*100).toFixed(1)}%</td>
       <td style="color:${tipoColor}; font-weight:600; font-size:11px;">${tipoTexto}</td>
       <td style="color:var(--muted);">${l.ruta||'—'}</td>
@@ -8833,6 +8999,7 @@ document.getElementById('btnExportProgramaFase').addEventListener('click', ()=>{
     ...(modoVistaSemanaCompleta ? {'Fecha Programa': l.fechaPrograma} : {}),
     'Fecha Esperada':l.fechaEsperada, OP:l.noOP, Modelo:l.modelo, Estado:l.estado, 'No. Componente':l.noComponente, Descripcion:l.descripcion,
     'Cant. Estandar':l.cantidadEstandar, 'Cant. Real':l.cantidadReal, Diferencia:l.diferencia,
+    'Inventario WIP': l.invCant == null ? '' : l.invCant, '¿Alcanza?': l.invEstado || '', 'Falta': l.invFalta || '',
     '%': (l.pct*100).toFixed(1)+'%', 'Tipo': l.consumoCero ? 'CONSUMO EN 0' : (l.ahorroSospechoso ? 'REVISAR (no debería ahorrar)' : (l.diferencia>0?'Gasto':(l.diferencia<0?'Ahorro':'—'))),
     'Centro de Trabajo':l.ruta, 'Avance OP': avanceOPTexto(l.noOP), 'Modo de Cálculo': l.modoUsado,
     '$ Estandar':l.estandarUSD, '$ Real':l.realUSD, '$ Diferencia': round2(l.realUSD - l.estandarUSD), Razon:l.razon
