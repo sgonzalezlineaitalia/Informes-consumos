@@ -985,6 +985,11 @@ select.razon.empty{border-color:var(--warn); background:#fbf0dd;}
           <button class="btn primary" id="btnAplicarRazonLote">Aplicar a las seleccionadas</button>
           <button class="btn" id="btnLimpiarSeleccion" style="margin-left:auto;">Limpiar selección</button>
         </div>
+        <div class="toolbar" style="padding:0 0 8px;">
+          <span style="font-size:12px; color:var(--muted);">Recordatorio de consumo (OPs al 100 %, en 0 y con inventario en WIP):</span>
+          <button class="btn" id="btnRecordarStephany" onclick="recordarConsumo('Stephany')" disabled>✉ Stephany</button>
+          <button class="btn" id="btnRecordarIsmael" onclick="recordarConsumo('Ismael')" disabled>✉ Ismael</button>
+        </div>
         <div class="field-hint" id="invWIPNota" style="margin:0 0 8px;"></div>
         <div class="table-scroll">
         <table>
@@ -8885,10 +8890,92 @@ function pintarNotaInvWIP(){
   else el.textContent = `Inventario WIP: lo que hay en el centro de trabajo de la línea, según Business Central (${tsTextoFoto(INV_WIP.foto)}). "¿Alcanza?" lo reparte por fecha de programa entre las líneas pendientes de este periodo.`;
 }
 
+/* ---------- Recordatorio de consumo por correo (2026-12-23) ----------
+   Ventana con el correo ya escrito; se abre como borrador en Outlook web o en la app y la persona le da Enviar.
+   Son enlaces reales (no window.location): así el navegador no los bloquea ni fallan en silencio.
+   Líneas: periodo en pantalla (sin importar los filtros), OP al 100 % y no Terminada, consumo en 0 y ¿Alcanza? = Alcanza.
+   Los correos se guardan solo en este navegador (el HTML es público: no escribirlos aquí). */
+const RC_MAX_URL = 1950; // límite seguro del enlace: Windows corta los mailto cerca de 2,000 caracteres
+function lineasRecordatorio(resp){
+  return currentProgramaLineas.filter(l => l.cantidadReal === 0 && l.cantidadEstandar > 0 && l.invEstado === 'Alcanza'
+    && opAlCien(l.noOP) && estadoAbrev(l.estado) !== 'T' && responsableMaterial(l.descripcion) === resp)
+    .sort((a, b) => (a.fechaPrograma || '').localeCompare(b.fechaPrograma || '') || String(a.noOP).localeCompare(String(b.noOP)));
+}
+function pintarBotonesRecordatorio(){
+  ['Stephany', 'Ismael'].forEach(r => {
+    const b = document.getElementById('btnRecordar' + r), n = lineasRecordatorio(r).length;
+    b.textContent = '✉ ' + r + ' (' + n + ')'; b.disabled = !n;
+    b.title = n ? 'Ver el correo para ' + r : 'No tiene materiales en 0 que alcancen con el inventario';
+  });
+}
+function armarRecordatorio(resp, correo){
+  const ls = lineasRecordatorio(resp), ops = new Map();
+  ls.forEach(l => { if(!ops.has(l.noOP)) ops.set(l.noOP, []); ops.get(l.noOP).push(l); });
+  const dia = l => cfFechaCorta(l.fechaPrograma || currentProgramaDia), pl = (n, s, p) => n + ' ' + (n === 1 ? s : p);
+  const asunto = 'Materiales pendientes de consumir: ' + pl(ops.size, 'OP', 'OPs');
+  const intro = 'Hola, ' + resp + ':\n\nEstas OPs ya están al 100 % de producción, tienen material con consumo en 0 y sí hay inventario en WIP para consumirlo (inventario de Business Central, ' + tsTextoFoto(INV_WIP.foto) + ').\n\n¿Me ayudas a consumirlo o a decirme por qué no se ha consumido?\n\n';
+  const para = encodeURIComponent(correo).replace(/%40/g, '@');
+  let mensaje = '';
+  const url = lista => { mensaje = intro + lista; return 'https://outlook.office.com/mail/deeplink/compose?to=' + para + '&subject=' + encodeURIComponent(asunto) + '&body=' + encodeURIComponent(mensaje.replace(/\n/g, '\r\n')); };
+  const detalle = [...ops].map(([op, a]) => op + ' (' + dia(a[0]) + ')\n' + a.map(l => '- ' + l.noComponente + ' ' + l.descripcion + ': ' + fmtNumTransf(l.cantidadEstandar)).join('\n')).join('\n');
+  let enlace = url(detalle), completo = enlace.length <= RC_MAX_URL;
+  if(!completo){ // no cabe material por material: una línea por OP
+    const r = [...ops].map(([op, a]) => '- ' + op + ' (' + dia(a[0]) + '): ' + pl(a.length, 'material', 'materiales'));
+    let n = r.length;
+    do { enlace = url(r.slice(0, n).join('\n') + (n < r.length ? '\n- y ' + pl(r.length - n, 'OP', 'OPs') + ' más' : '')); } while(enlace.length > RC_MAX_URL && --n > 0);
+  }
+  const td = (x, d) => '<td style="border:1px solid #cfd5dd;padding:4px 8px;' + (d ? 'text-align:right;' : '') + '">' + escHTMLTransf(String(x ?? '')) + '</td>';
+  const cols = ['Programa', 'OP', 'Modelo', 'SKU', 'Material', 'Centro de Trabajo', 'Falta consumir', 'Inventario WIP'];
+  const filas = ls.map(l => [dia(l), l.noOP, l.modelo, l.noComponente, l.descripcion, l.ruta, fmtNumTransf(l.cantidadEstandar), fmtNumTransf(l.invCant)]);
+  const tabla = '<table style="border-collapse:collapse;font-family:Segoe UI,Arial,sans-serif;font-size:13px;"><tr>' + cols.map(x => '<th style="border:1px solid #cfd5dd;padding:4px 8px;background:#1F3A5F;color:#ffffff;text-align:left;">' + x + '</th>').join('') + '</tr>' + filas.map(r => '<tr>' + r.map((x, i) => td(x, i > 5)).join('') + '</tr>').join('') + '</table>';
+  return {enlace, app: enlace.replace(/^.*?\?to=(.*?)&subject=/, 'mailto:$1?subject='), asunto, mensaje, completo, tabla, texto: [cols, ...filas].map(r => r.join('\t')).join('\n'), n: ls.length, ops: ops.size};
+}
+function recordarConsumo(resp){
+  if(!lineasRecordatorio(resp).length) return;
+  const clave = 'correoRecordatorio_' + resp, r0 = armarRecordatorio(resp, ''), e = escHTMLTransf;
+  const v = document.createElement('div');
+  v.id = 'ventanaRecordatorio';
+  v.style.cssText = 'position:fixed; inset:0; z-index:9999; background:rgba(17,24,39,.45); display:flex; align-items:center; justify-content:center; padding:20px;';
+  v.innerHTML = `<div role="dialog" aria-modal="true" aria-label="Recordatorio para ${resp}" style="background:var(--panel); color:var(--text); border-radius:10px; padding:20px; width:min(900px,100%); max-height:92vh; overflow:auto;">
+    <div style="display:flex; align-items:center; margin-bottom:12px;"><strong style="font-size:17px;">Recordatorio para ${resp}</strong><button class="btn small rc-cerrar" style="margin-left:auto;">Cerrar</button></div>
+    <label style="display:block; font-size:13px; margin-bottom:10px;">Correo de ${resp} <span style="color:var(--muted);">(se guarda solo en este navegador)</span>
+      <input type="email" class="rc-correo" style="display:block; width:100%; box-sizing:border-box; margin-top:4px; padding:8px 10px; font-size:14px; border:1px solid var(--line); border-radius:6px; background:var(--panel-2); color:var(--text);"></label>
+    <div style="font-size:13px; margin-bottom:4px;"><strong>Asunto:</strong> ${e(r0.asunto)}</div>
+    <div style="white-space:pre-wrap; font-size:13px; line-height:1.5; background:var(--panel-2); border-radius:6px; padding:12px; max-height:32vh; overflow:auto;">${e(r0.mensaje)}</div>
+    <div style="font-size:12px; color:var(--muted); margin:8px 0 14px;">${r0.completo ? '' : 'Son ' + r0.n + ' materiales y no caben todos en el correo. Para incluirlos, copia la tabla y pégala al final con Ctrl+V.'}</div>
+    <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+      <button class="btn rc-copiar">Copiar tabla de materiales</button>
+      <a class="btn primary rc-app" style="text-decoration:none;">Abrir en la app de Outlook</a>
+      <a class="btn rc-web" target="_blank" rel="noopener" style="text-decoration:none;">Abrir en Outlook web</a>
+      <span class="rc-aviso" role="status" style="font-size:12px; color:var(--muted);"></span></div></div>`;
+  const q = s => v.querySelector(s), inp = q('.rc-correo'), aviso = x => { q('.rc-aviso').textContent = x; };
+  const valido = () => /^[^\s@,;?&]+@[^\s@,;?&]+\.[^\s@,;?&]+$/.test(inp.value.trim());
+  const enlaces = () => { const r = armarRecordatorio(resp, valido() ? inp.value.trim() : ''); q('.rc-web').href = r.enlace; q('.rc-app').href = r.app; };
+  inp.value = localStorage.getItem(clave) || '';
+  inp.addEventListener('input', () => { enlaces(); aviso(''); if(valido()) localStorage.setItem(clave, inp.value.trim()); });
+  ['.rc-web', '.rc-app'].forEach(s => q(s).addEventListener('click', ev => {
+    if(!valido()){ ev.preventDefault(); aviso('Escribe un correo válido.'); inp.focus(); return; }
+    aviso(s === '.rc-web' ? 'Se abrió en otra pestaña. Revísalo y dale Enviar.' : 'Si el navegador pregunta, elige Abrir. Si no aparece, revisa la ventana de Outlook o usa Outlook web.');
+  }));
+  q('.rc-copiar').addEventListener('click', async () => {
+    try{
+      await navigator.clipboard.write([new ClipboardItem({'text/html': new Blob([r0.tabla], {type: 'text/html'}), 'text/plain': new Blob([r0.texto], {type: 'text/plain'})})]);
+      aviso('Tabla copiada. Pégala en el correo con Ctrl+V.');
+    }catch(err){ console.error('recordarConsumo', err); aviso('No se pudo copiar la tabla.'); }
+  });
+  const cerrar = () => { document.removeEventListener('keydown', tecla); v.remove(); }, tecla = ev => { if(ev.key === 'Escape') cerrar(); };
+  document.addEventListener('keydown', tecla);
+  v.addEventListener('mousedown', ev => { if(ev.target === v) cerrar(); });
+  q('.rc-cerrar').addEventListener('click', cerrar);
+  enlaces(); document.body.appendChild(v);
+  (inp.value ? q('.rc-app') : inp).focus();
+}
+
 function renderTablaProgramaFase(){
   renderTheadProgramaFase();
   calcularInvLineas(currentProgramaLineas);
   pintarNotaInvWIP();
+  pintarBotonesRecordatorio();
   asegurarInvWIP();
   const selectLote = document.getElementById('selectRazonLote');
   selectLote.innerHTML = '<option value="">Elige una Razón...</option>' + RAZONES.map(r=>`<option value="${r}">${r}</option>`).join('');
