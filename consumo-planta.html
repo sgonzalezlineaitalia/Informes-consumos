@@ -7307,7 +7307,7 @@ async function renderResumenMensual(){
 
   const opsConsumidasInfoMes = calcularPctOPsConsumidas(todasLasLineasCompletasMes);
   document.getElementById('mesPctOPsConsumidas').textContent = `${opsConsumidasInfoMes.pct.toFixed(0)}%`;
-  document.getElementById('mesPctOPsConsumidasDetail').innerHTML = `${opsConsumidasInfoMes.opsConsumidas} de ${opsConsumidasInfoMes.opsAl100} OPs terminadas ya tienen todo su material consumido${opsConsumidasInfoMes.opsPendientes.length>0 ? ` · <a href="#" onclick="verOPsPendientesDeConsumir('mes'); return false;" style="color:var(--accent-2); font-weight:600;">🔍 Ver esas ${opsConsumidasInfoMes.opsPendientes.length} OP(s)</a>` : ''}`;
+  document.getElementById('mesPctOPsConsumidasDetail').innerHTML = textoDineroConsumido(opsConsumidasInfoMes) + `${opsConsumidasInfoMes.opsConsumidas} de ${opsConsumidasInfoMes.opsAl100} OPs terminadas ya tienen todo su material consumido${opsConsumidasInfoMes.opsPendientes.length>0 ? ` · <a href="#" onclick="verOPsPendientesDeConsumir('mes'); return false;" style="color:var(--accent-2); font-weight:600;">🔍 Ver esas ${opsConsumidasInfoMes.opsPendientes.length} OP(s)</a>` : ''}`;
 
   const opsCerradasMes = calcularPctOPsCerradas(todasLasLineasCompletasMes);
   document.getElementById('mesPctOPsCerradas').textContent = `${opsCerradasMes.pct.toFixed(0)}%`;
@@ -7748,13 +7748,13 @@ async function renderSemanaPrograma(){
 
   const opsConsumidasInfo = calcularPctOPsConsumidas(todasLasLineasSemana);
   document.getElementById('semPctOPsConsumidas').textContent = `${opsConsumidasInfo.pct.toFixed(0)}%`;
-  document.getElementById('semPctOPsConsumidasDetail').innerHTML = `${opsConsumidasInfo.opsConsumidas} de ${opsConsumidasInfo.opsAl100} OPs terminadas ya tienen todo su material consumido (ninguna línea en 0)${opsConsumidasInfo.opsPendientes.length>0 ? ` · <a href="#" onclick="verOPsPendientesDeConsumir('semana'); return false;" style="color:var(--accent-2); font-weight:600;">🔍 Ver esas ${opsConsumidasInfo.opsPendientes.length} OP(s)</a>` : ''}`;
+  document.getElementById('semPctOPsConsumidasDetail').innerHTML = textoDineroConsumido(opsConsumidasInfo) + `${opsConsumidasInfo.opsConsumidas} de ${opsConsumidasInfo.opsAl100} OPs terminadas ya tienen todo su material consumido (ninguna línea en 0)${opsConsumidasInfo.opsPendientes.length>0 ? ` · <a href="#" onclick="verOPsPendientesDeConsumir('semana'); return false;" style="color:var(--accent-2); font-weight:600;">🔍 Ver esas ${opsConsumidasInfo.opsPendientes.length} OP(s)</a>` : ''}`;
   {
     const nNo = opsConsumidasInfo.opsPendientes.length;
     const elNo = document.getElementById('semPctOPsNoConsumidas');
     elNo.textContent = opsConsumidasInfo.opsAl100 > 0 ? `${((nNo/opsConsumidasInfo.opsAl100)*100).toFixed(1)}%` : '—';
     elNo.style.color = nNo > 0 ? 'var(--bad)' : 'var(--good)';
-    document.getElementById('semPctOPsNoConsumidasDetail').innerHTML = `${nNo} de ${opsConsumidasInfo.opsAl100} OPs terminadas (100% en Avance) aún tienen material sin consumir esta semana` + (nNo > 0 ? ` · <a href="#" onclick="verOPsPendientesDeConsumir('semana'); return false;" style="color:var(--accent-2); font-weight:600;">🔍 Ver esas ${nNo} OP(s)</a>` : '');
+    document.getElementById('semPctOPsNoConsumidasDetail').innerHTML = textoDineroConsumido(opsConsumidasInfo, true) + `${nNo} de ${opsConsumidasInfo.opsAl100} OPs terminadas (100% en Avance) aún tienen material sin consumir esta semana` + (nNo > 0 ? ` · <a href="#" onclick="verOPsPendientesDeConsumir('semana'); return false;" style="color:var(--accent-2); font-weight:600;">🔍 Ver esas ${nNo} OP(s)</a>` : '');
   }
 
   const balanceRealSemana = calcularBalanceOPsTerminadas(todasLasLineasSemana);
@@ -8102,13 +8102,19 @@ function calcularPctOPsCerradas(lineas){
   return {opsCerradas, opsTotal, opsAbiertas: opsTotal-opsCerradas, pct: opsTotal>0 ? (opsCerradas/opsTotal)*100 : 0, opsAl100PeroLanzada, opsTerminadaPeroNoAl100};
 }
 
+// % en dinero junto al % de OPs (2026-12-23): por OPs pesa igual un tornillo que una hoja de madera.
+function textoDineroConsumido(c, pendiente){
+  if(!(c.usdAl100 > 0)) return '';
+  const v = pendiente ? c.usdPendiente : c.usdAl100 - c.usdPendiente;
+  return `<strong style="display:block; font-size:14px; color:var(--text); margin-bottom:4px;">En dinero: ${(v / c.usdAl100 * 100).toFixed(pendiente ? 1 : 0)}% (${fmtMoney(v)} de ${fmtMoney(c.usdAl100)})</strong>`;
+}
 function calcularPctOPsConsumidas(lineas){
   const porOP = {};
   lineas.forEach(l=>{
     if(!porOP[l.noOP]) porOP[l.noOP] = [];
     porOP[l.noOP].push(l);
   });
-  let opsAl100 = 0, opsConsumidas = 0;
+  let opsAl100 = 0, opsConsumidas = 0, usdAl100 = 0, usdPendiente = 0; // usd = $ estándar; pendiente = materiales en 0 de las OPs no consumidas
   const opsPendientes = [];
   Object.entries(porOP).forEach(([op, lineasOP])=>{
     const avance = AVANCE_OP[safeDocId(op)] || AVANCE_OP[op] || null;
@@ -8121,10 +8127,11 @@ function calcularPctOPsConsumidas(lineas){
       // Si la OP ya esta al 100% de avance Y su Estado es "Terminada", cuenta como
       // consumida aunque tenga alguna linea en 0 -- el negocio ya la cerro.
       if(todosConsumidos || estaTerminada) opsConsumidas++;
-      else opsPendientes.push(op);
+      else { opsPendientes.push(op); lineasOP.forEach(l => { if(!(l.cantidadReal > 0)) usdPendiente += l.estandarUSD; }); }
+      lineasOP.forEach(l => { usdAl100 += l.estandarUSD; });
     }
   });
-  return {opsAl100, opsConsumidas, opsPendientes, pct: opsAl100 > 0 ? (opsConsumidas/opsAl100)*100 : 0};
+  return {opsAl100, opsConsumidas, opsPendientes, usdAl100, usdPendiente, pct: opsAl100 > 0 ? (opsConsumidas/opsAl100)*100 : 0};
 }
 
 function calcularCumplimientoPrograma(lineas, fechaPrograma){
@@ -8361,7 +8368,7 @@ function renderProgramaDiaDetalle(){
 
   const opsConsumidasInfoDia = calcularPctOPsConsumidas(lineasCompletas);
   document.getElementById('progPctOPsConsumidas').textContent = `${opsConsumidasInfoDia.pct.toFixed(0)}%`;
-  document.getElementById('progPctOPsConsumidasDetail').innerHTML = `${opsConsumidasInfoDia.opsConsumidas} de ${opsConsumidasInfoDia.opsAl100} OPs terminadas ya tienen todo su material consumido${opsConsumidasInfoDia.opsPendientes.length>0 ? ` · <a href="#" onclick="verOPsPendientesDeConsumir('dia'); return false;" style="color:var(--accent-2); font-weight:600;">🔍 Ver esas ${opsConsumidasInfoDia.opsPendientes.length} OP(s)</a>` : ''}`;
+  document.getElementById('progPctOPsConsumidasDetail').innerHTML = textoDineroConsumido(opsConsumidasInfoDia) + `${opsConsumidasInfoDia.opsConsumidas} de ${opsConsumidasInfoDia.opsAl100} OPs terminadas ya tienen todo su material consumido${opsConsumidasInfoDia.opsPendientes.length>0 ? ` · <a href="#" onclick="verOPsPendientesDeConsumir('dia'); return false;" style="color:var(--accent-2); font-weight:600;">🔍 Ver esas ${opsConsumidasInfoDia.opsPendientes.length} OP(s)</a>` : ''}`;
   window._opsPendientesDia = opsConsumidasInfoDia.opsPendientes;
 
   document.getElementById('progBigEstandar').textContent = fmtMoney(md.estandarTotal);
@@ -9690,8 +9697,10 @@ const SIT = {term:['OP ya Terminada','Business Central ya la cerró y el materia
 const pct = (a, b) => b > .005 ? (a / b * 100).toFixed(0) + ' %' : '0 %';
 // % OPs consumidas: OPs al 100 % (o que ya no salen en el Avance) con todo su material consumido, o ya Terminadas
 function consumidas(a){
-  const x = agrupa(a, 'op').filter(([, y]) => y[0].c100), ok = x.filter(([, y]) => y.every(l => l.cr > 0) || y.some(l => l.term));
-  return {n:x.length, ok:ok.length, pct:x.length ? (ok.length / x.length * 100).toFixed(1) : '0.0'};
+  const x = agrupa(a, 'op').filter(([, y]) => y[0].c100), ok = x.filter(([, y]) => y.every(l => l.cr > 0) || y.some(l => l.term)), si = new Set(ok);
+  // en dinero: $ estándar de esas OPs menos los materiales en 0 de las que no cuentan como consumidas
+  const usd = x.reduce((s, [, y]) => s + suma(y, 'est'), 0), falta = x.filter(o => !si.has(o)).reduce((s, [, y]) => s + suma(y.filter(l => !(l.cr > 0)), 'est'), 0);
+  return {usd, falta, n:x.length, ok:ok.length, pct:x.length ? (ok.length / x.length * 100).toFixed(1) : '0.0'};
 }
 function base(){
   const q = plano($('fTxt').value.trim()), d = $('fDia').value, r = $('fResp').value, f = $('fFam').value;
@@ -9774,7 +9783,7 @@ function pinta(){
   $('kpis').innerHTML = kp('var(--navy)', '$ Estándar MP', f$(est), '', plural(nOps(V), 'OP', 'OPs') + ', ' + plural(V.length, 'línea', 'líneas')) +
     kp('var(--teal)', '$ Real MP', f$(real), '', (est ? (real / est * 100).toFixed(1) : '0.0') + ' % del estándar') +
     kp(dif > .5 ? 'var(--bad)' : 'var(--good)', dif > .5 ? 'Gasto' : dif < -.5 ? 'Ahorro' : 'Balance', f$(dif), dif > .5 ? 'g' : dif < -.5 ? 'a' : '', con && C.length ? 'Incluye lo que está en 0: no todo es ahorro' : (est ? Math.abs(dif / est * 100).toFixed(1) : '0.0') + ' % del estándar') +
-    kp('var(--amber)', 'OPs consumidas', Q.pct + ' %', '', Q.ok.toLocaleString('en-US') + ' de ' + Q.n.toLocaleString('en-US') + ' OPs al 100 % de avance');
+    kp('var(--amber)', 'OPs consumidas', Q.pct + ' %', '', Q.ok.toLocaleString('en-US') + ' de ' + Q.n.toLocaleString('en-US') + ' OPs al 100 % de avance' + (Q.usd > .005 ? `<span style="display:block;margin-top:4px;font-size:14px;font-weight:700;color:var(--navy)">En dinero: ${((Q.usd - Q.falta) / Q.usd * 100).toFixed(1)} %</span>Faltan ${f$(Q.falta)} de ${f$(Q.usd)}` : ''));
   const pu = (t, a, cl, x) => `<tr class="${cl}"><td>${t}</td><td class="n">${a.length.toLocaleString('en-US')} líneas</td><td class="n">Estándar ${f$(suma(a, 'est'))}</td><td class="n">Real ${f$(suma(a, 'real'))}</td><td class="n">${x || bal(suma(a, 'dif'))}</td></tr>`;
   $('puente').innerHTML = pu('Sin consumos en 0 <span class="mu ch">igual que Reporte Avance Producción</span>', S, con ? '' : 'sel') +
     pu('+ Consumos en 0', C, '', `<span class="c">En 0 ${f$(enCero(C))}</span>`) + pu('+ OPs OPM y OPP con consumo', O, '') +
@@ -9836,7 +9845,7 @@ $('fFam').innerHTML = '<option value="">Todos los grupos</option>' + [...new Set
 const tit = MESR ? MESN[Number(dias[0].slice(5, 7)) - 1].replace(/^./, x => x.toUpperCase()) + ' ' + dias[0].slice(0, 4) + '. ' : '';
 $('sub').textContent = `${tit}Programa del ${fd(dias[0])} al ${fd(dias[dias.length - 1])} de ${dias[0].slice(0, 4)}`;
 $('lado').textContent = `Del ${rango(dias[0], dias[dias.length - 1])} de ${dias[0].slice(0, 4)}`; $('corte').textContent = 'Datos al ' + D.generado;
-$('pie').innerHTML = '<p>Ahorro y gasto se suman línea por línea, sin compensar uno con otro. Igual que en el aplicativo, no cuenta como gasto lo que pasa del estándar por menos de 5 % en materiales con ahorro permitido, y el top 10 no toma en cuenta las líneas que aún están en producción.</p><p>OPs consumidas: de las OPs al 100 % de avance, las que ya tienen todo su material consumido o ya están Terminadas. Se calcula con todas las líneas, en cualquiera de las dos vistas.</p><p>Los filtros de arriba cambian todo el reporte. El archivo trae los datos guardados: funciona sin internet y no cambia después de descargarlo.</p>';
+$('pie').innerHTML = '<p>Ahorro y gasto se suman línea por línea, sin compensar uno con otro. Igual que en el aplicativo, no cuenta como gasto lo que pasa del estándar por menos de 5 % en materiales con ahorro permitido, y el top 10 no toma en cuenta las líneas que aún están en producción.</p><p>OPs consumidas: de las OPs al 100 % de avance, las que ya tienen todo su material consumido o ya están Terminadas. En dinero es el $ estándar de esas OPs, menos los materiales que siguen en 0. Se calcula con todas las líneas, en cualquiera de las dos vistas.</p><p>Los filtros de arriba cambian todo el reporte. El archivo trae los datos guardados: funciona sin internet y no cambia después de descargarlo.</p>';
 document.querySelectorAll('.seg').forEach(s => s.addEventListener('click', e => { const b = e.target.closest('button'); if(!b) return; const v = b.dataset.v; if(s.id === 'vista') E.vista = v; else if(s.id === 'tipoOP'){ E.tipo = v; E.nOP = 10; } else { E.por = v; E.nCero = 15; } pinta(); }));
 ['fDia','fResp','fFam'].forEach(i => $(i).onchange = pinta); let esperaTxt; $('fTxt').oninput = () => { clearTimeout(esperaTxt); esperaTxt = setTimeout(pinta, 250); };
 $('btnT').onclick = () => { E.transf = !E.transf; pinta(); };
